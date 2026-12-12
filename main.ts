@@ -1,3 +1,4 @@
+import { createFrameClock } from "./clock";
 import { traceFront, columns, rows } from "./front";
 import { Field, scenarios, width, height } from "./sim";
 const field = new Field();
@@ -168,13 +169,9 @@ canvas.onlostpointercapture = canvas.onpointerup = () => {
   drag = false;
 };
 draw();
-let last = performance.now(),
-  pending = 0;
+const frameTicks = createFrameClock();
 function frame(now: number) {
-  pending += Math.min(100, now - last) * 0.06;
-  last = now;
-  const n = Math.floor(pending);
-  pending -= n;
+  const n = frameTicks(now);
   if (!paused) field.step(n);
   draw();
   requestAnimationFrame(frame);

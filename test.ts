@@ -1,3 +1,4 @@
+import { createFrameClock } from "./clock";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Field } from "./sim";
@@ -178,4 +179,13 @@ test("a real surrounded unit keeps its closed front for either team", () => {
     assert.ok(points.some(([x, y]) => y === 300 && x < 450));
     assert.ok(points.some(([x, y]) => y === 300 && x > 450));
   }
+});
+
+test("frame timing starts at zero and never sends negative ticks", () => {
+  const ticks = createFrameClock();
+  const f = new Field();
+  f.move("A1", 400, 300);
+  for (const time of [100, 99, 109, 119, 1119]) f.step(ticks(time));
+  assert.equal(f.ticks, 7);
+  assert.equal(f.unit("A1").x, 374);
 });
