@@ -1,49 +1,14 @@
 import { createFrameClock } from "./clock";
 import { traceFront, columns, rows } from "./front";
-import { Field, scenarios, width, height } from "./sim";
+import { Field, width, height } from "./sim";
 const field = new Field();
 const el = (id: string) => document.getElementById(id)!;
 const canvas = document.querySelector("canvas")!,
   c = canvas.getContext("2d")!;
 c.scale(1.5, 1.5);
 const colors = { A: "#57bdff", B: "#ff856b" };
-let selected = "A1",
-  paused = false;
-function pause(value: boolean) {
-  paused = value;
-  el("pause").textContent = value ? "▶ Play" : "Ⅱ  Pause";
-}
-el("pause").onclick = () => pause(!paused);
-el("step").onclick = () => {
-  pause(true);
-  field.step();
-};
-function startScenario(name = field.preset) {
-  field.load(name);
-  selected = "A1";
-  pause(false);
-}
-el("reset").onclick = () => startScenario();
-Object.assign(window, { field, pause });
-for (const name of scenarios) {
-  const b = document.createElement("button");
-  const preview = new Field(name);
-  const scale = name === "Equal lines" || name === "Split line" ? 0.07 : 0.125;
-  const circles = preview.units
-    .map((u) => {
-      const x = 22 + (u.x - width / 2) * scale;
-      const y = 18 + (u.y - height / 2) * scale;
-      return `<circle cx="${x}" cy="${y}" r="2.8" fill="${colors[u.side]}"/>`;
-    })
-    .join("");
-  const arrows =
-    name === "Recovery"
-      ? '<path stroke="white" d="M5 18H0M39 18H44M22 10V14M22 22V26"/>'
-      : "";
-  b.innerHTML = `<svg viewBox="0 0 44 36">${circles}${arrows}</svg>${name}`;
-  b.onclick = () => startScenario(name);
-  document.querySelector("nav")!.append(b);
-}
+let selected = ["A1"];
+Object.assign(window, { field });
 const map = document.createElement("canvas");
 map.width = columns + 1;
 map.height = rows + 1;
@@ -75,19 +40,35 @@ function drawField() {
   c.lineWidth = 2;
   c.lineCap = "round";
   c.stroke(front);
-  for (const { id, x, y, side, target } of field.units) {
-    if (target) {
-      c.strokeStyle = colors[side];
-      c.setLineDash([5, 5]);
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(target.x, target.y);
-      c.stroke();
-      c.setLineDash([]);
+  const marked = new Set<string>();
+  for (const u of field.units) {
+    const target = u.enemy ? field.unit(u.enemy) : u.target;
+    if (!target) continue;
+    c.strokeStyle = u.enemy ? "#ff657b" : colors[u.side];
+    c.lineWidth = 2;
+    c.setLineDash([5, 5]);
+    c.beginPath();
+    c.moveTo(u.x, u.y);
+    c.lineTo(target.x, target.y);
+    c.stroke();
+    c.setLineDash([]);
+    if (u.enemy) marked.add(u.enemy);
+    else {
       arc(target.x, target.y, 5);
       c.stroke();
     }
-    if (id === selected) {
+  }
+  for (const { id, x, y, side } of field.units) {
+    if (marked.has(id)) {
+      c.strokeStyle = "#ff657b";
+      c.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        c.beginPath();
+        c.arc(x, y, 32, ((i + 0.25) * Math.PI) / 2, ((i + 0.75) * Math.PI) / 2);
+        c.stroke();
+      }
+    }
+    if (selected.includes(id)) {
       arc(x, y, 27);
       c.strokeStyle = "white";
       c.lineWidth = 1.5;
@@ -105,14 +86,40 @@ function drawField() {
     c.textAlign = "center";
     c.fillText(id, x, y + 4);
   }
+  if (box && isBox(box.start, box.end)) {
+    const { start, end } = box;
+    c.beginPath();
+    c.rect(start.x, start.y, end.x - start.x, end.y - start.y);
+    c.fillStyle = "#77e3c222";
+    c.fill();
+    c.lineWidth = 1.5;
+    c.strokeStyle = "#77e3c2";
+    c.stroke();
+  }
 }
 function drawInspector() {
-  const u = field.unit(selected);
-  const { total, isolation, proximity, surround } = field.exposure(selected);
+  el("details").hidden = !selected.length;
+  if (!selected.length) {
+    el("unit").textContent = "No selection";
+    el("unit").style.color = "";
+    el("order").textContent = "Click a unit or drag a selection box.";
+    return;
+  }
+  const u = field.unit(selected[0]);
+  const count = selected.length > 1 ? selected.length + " selected · " : "";
+  const action = u.enemy
+    ? "Attack " +
+      u.enemy +
+      (field.inRange(u.id) ? " · In range" : " · Pursuing")
+    : u.target
+      ? "Moving"
+      : "Idle";
+  el("order").textContent = count + action;
+  const { total, isolation, proximity, surround } = field.exposure(u.id);
   const { A, B } = field.influence(u.x, u.y);
   const color = risk(total);
   el("unit").textContent =
-    `● ${selected}   ·   ${Math.round(u.x)}, ${Math.round(u.y)}`;
+    `● ${u.id}   ·   ${Math.round(u.x)}, ${Math.round(u.y)}`;
   el("unit").style.color = colors[u.side];
   el("score").innerHTML =
     `<strong style="color:${color}">${Math.round(total)}</strong> / 100`;
@@ -131,48 +138,110 @@ function drawInspector() {
     .join("");
 }
 let previous = "";
+let lastUnits = "";
 function draw() {
-  const key = JSON.stringify(field.units) + field.preset;
-  if (previous === key + selected) return;
-  overlay();
-  if (!field.units.some((u) => u.id === selected)) selected = "A1";
-  previous = key + selected;
-  document
-    .querySelectorAll("nav button")
-    .forEach((b, i) =>
-      b.classList.toggle("active", field.preset === scenarios[i]),
-    );
+  const units = JSON.stringify(field.units);
+  const key = units + JSON.stringify([selected, box]);
+  if (key === previous) return;
+  if (units !== lastUnits) overlay();
+  lastUnits = units;
+  previous = key;
   drawField();
   drawInspector();
 }
-let drag = false;
+type Position = { x: number; y: number };
+let box:
+  | { start: Position; end: Position; pointer: number; shift: boolean }
+  | undefined;
 function point(e: PointerEvent) {
   const r = canvas.getBoundingClientRect();
-  return [
-    Math.max(0, Math.min(width, ((e.clientX - r.left) * width) / r.width)),
-    Math.max(0, Math.min(height, ((e.clientY - r.top) * height) / r.height)),
-  ] as const;
+  return {
+    x: Math.max(0, Math.min(width, ((e.clientX - r.left) * width) / r.width)),
+    y: Math.max(0, Math.min(height, ((e.clientY - r.top) * height) / r.height)),
+  };
 }
+function hitAt(p: Position) {
+  const distance = (u: Position) => Math.hypot(p.x - u.x, p.y - u.y);
+  return field.units
+    .filter((u) => distance(u) <= 24)
+    .sort((a, b) => distance(a) - distance(b))[0];
+}
+function isBox(a: Position, b: Position) {
+  return Math.hypot(a.x - b.x, a.y - b.y) > 5;
+}
+function select(start: Position, end: Position, shift: boolean) {
+  const hit = hitAt(start);
+  const drag = isBox(start, end);
+  if (!drag) {
+    if (!hit) {
+      if (!shift) selected = [];
+      return;
+    }
+    if (!shift || selected[0]?.[0] !== hit.side) selected = [hit.id];
+    else if (selected.includes(hit.id))
+      selected = selected.filter((id) => id !== hit.id);
+    else selected.push(hit.id);
+    return;
+  }
+  const inside = field.units.filter(
+    (u) =>
+      (u.x - start.x) * (u.x - end.x) <= 0 &&
+      (u.y - start.y) * (u.y - end.y) <= 0,
+  );
+  const current = selected[0]?.[0];
+  const side =
+    (shift && current) ||
+    hit?.side ||
+    inside.find((u) => u.side === current)?.side ||
+    inside[0]?.side;
+  const ids = inside.filter((u) => u.side === side).map((u) => u.id);
+  selected = shift ? [...new Set([...selected, ...ids])] : ids;
+}
+canvas.oncontextmenu = (e) => e.preventDefault();
 canvas.onpointerdown = (e) => {
-  const [x, y] = point(e);
-  const hit = field.units.find((u) => Math.hypot(x - u.x, y - u.y) < 24);
-  if (hit) {
-    selected = hit.id;
-    drag = true;
+  const p = point(e);
+  if (e.button === 2) {
+    e.preventDefault();
+    if (!selected.length || box) return;
+    const hit = hitAt(p);
+    if (hit && hit.side !== field.unit(selected[0]).side) {
+      for (const id of selected) field.attack(id, hit.id);
+    } else if (!hit) field.moveGroup(selected, p.x, p.y);
+  } else if (e.button === 0 && !box) {
+    box = { start: p, end: p, pointer: e.pointerId, shift: e.shiftKey };
     canvas.setPointerCapture(e.pointerId);
-  } else field.move(selected, x, y);
+  }
 };
 canvas.onpointermove = (e) => {
-  if (drag) field.place(selected, ...point(e));
+  const p = point(e);
+  if (box?.pointer === e.pointerId) box.end = p;
+  const hit = hitAt(p);
+  canvas.style.cursor = hit
+    ? selected.length && field.unit(selected[0]).side !== hit.side
+      ? "crosshair"
+      : "pointer"
+    : "default";
 };
-canvas.onlostpointercapture = canvas.onpointerup = () => {
-  drag = false;
+canvas.onpointerup = (e) => {
+  if (box?.pointer !== e.pointerId) return;
+  select(box.start, point(e), box.shift);
+  box = undefined;
+};
+canvas.onlostpointercapture = canvas.onpointercancel = (e) => {
+  if (box?.pointer === e.pointerId) box = undefined;
+};
+window.onkeydown = (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === "Escape") {
+    box = undefined;
+    selected = [];
+  }
+  if (e.key.toLowerCase() === "s") for (const id of selected) field.stop(id);
 };
 draw();
 const frameTicks = createFrameClock();
 function frame(now: number) {
-  const n = frameTicks(now);
-  if (!paused) field.step(n);
+  field.step(frameTicks(now));
   draw();
   requestAnimationFrame(frame);
 }

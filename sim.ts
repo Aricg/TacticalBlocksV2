@@ -1,74 +1,25 @@
-export const scenarios = [
-  "Equal lines",
-  "Isolated",
-  "Supported",
-  "One side",
-  "Surrounded",
-  "Recovery",
-  "Split line",
-] as const;
-export type Preset = (typeof scenarios)[number];
 type Point = { x: number; y: number };
-type Unit = Point & { id: string; side: "A" | "B"; target?: Point };
+type Unit = Point & {
+  id: string;
+  side: "A" | "B";
+  target?: Point;
+  enemy?: string;
+};
 export const width = 900,
   height = 600;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+export const attackRange = 76;
 export const influenceRadius = 220;
 export const weight = (d: number) => Math.max(0, 1 - d / influenceRadius) ** 2;
 
 export class Field {
   units: Unit[] = [];
-  preset: Preset = "Equal lines";
   ticks = 0;
-  constructor(name: Preset = "Equal lines") {
-    this.load(name);
-  }
-  reset() {
-    this.load(this.preset);
-  }
-  load(name: Preset) {
-    this.preset = name;
-    this.units = [];
-    this.ticks = 0;
-    if (name === "Equal lines" || name === "Split line") {
-      for (const [i, y] of [300, 195, 405, 90, 510].entries()) {
-        this.place("A" + (i + 1), 360, y);
-        this.place("B" + (i + 1), 540, y);
-      }
-      if (name === "Split line") {
-        this.place("A1", 608, 253);
-        this.place("A2", 678, 144);
-        this.place("A3", 576, 453);
-        this.place("A4", 464, 29);
-        this.place("A5", 388, 547);
-      }
-      return;
+  constructor() {
+    for (const [i, y] of [300, 195, 405, 90, 510].entries()) {
+      this.place("A" + (i + 1), 360, y);
+      this.place("B" + (i + 1), 540, y);
     }
-    this.place("A1", 450, 300);
-    if (name === "Supported") {
-      this.place("A2", 390, 245);
-      this.place("A3", 390, 355);
-    }
-    const spread = name === "Surrounded" || name === "Recovery";
-    const offsets = spread
-      ? [
-          [100, 0],
-          [0, 100],
-          [-100, 0],
-          [0, -100],
-        ]
-      : [
-          [96, 28],
-          [96, -28],
-          [60, 80],
-          [60, -80],
-        ];
-    if (name === "Isolated" || name === "Supported") offsets.splice(1);
-    offsets.forEach(([x, y], i) => {
-      const id = "B" + (i + 1);
-      this.place(id, 450 + x, 300 + y);
-      if (name === "Recovery") this.move(id, 450 + x * 2.7, 300 + y * 2.7);
-    });
   }
   check(x: number, y: number) {
     if (!(x >= 0 && x <= width && y >= 0 && y <= height))
@@ -79,7 +30,7 @@ export class Field {
     const side = id[0];
     if (side !== "A" && side !== "B") throw Error("Use A or B prefix");
     const u = this.units.find((v) => v.id === id);
-    if (u) Object.assign(u, { x, y, target: undefined });
+    if (u) Object.assign(u, { x, y, target: undefined, enemy: undefined });
     else this.units.push({ id, side, x, y });
   }
   unit(id: string) {
@@ -89,23 +40,77 @@ export class Field {
   }
   move(id: string, x: number, y: number) {
     this.check(x, y);
-    this.unit(id).target = { x, y };
+    const u = this.unit(id);
+    u.enemy = undefined;
+    u.target = { x, y };
+  }
+  moveGroup(ids: string[], x: number, y: number) {
+    this.check(x, y);
+    if (!ids.length) return;
+    const group = ids.map((id) => this.unit(id));
+    // Translate the formation as a whole, even near the field edges.
+    function shift(values: number[], goal: number, limit: number) {
+      const center = values.reduce((a, b) => a + b, 0) / values.length;
+      return Math.max(
+        -Math.min(...values),
+        Math.min(limit - Math.max(...values), goal - center),
+      );
+    }
+    const dx = shift(
+      group.map((u) => u.x),
+      x,
+      width,
+    );
+    const dy = shift(
+      group.map((u) => u.y),
+      y,
+      height,
+    );
+    for (const u of group) this.move(u.id, u.x + dx, u.y + dy);
+  }
+  attack(id: string, enemy: string) {
+    const u = this.unit(id);
+    if (u.side === this.unit(enemy).side)
+      throw Error("Choose an opposing unit");
+    u.target = undefined;
+    u.enemy = enemy;
+  }
+  stop(id: string) {
+    const u = this.unit(id);
+    u.target = undefined;
+    u.enemy = undefined;
+  }
+  inRange(id: string) {
+    const u = this.unit(id);
+    return !!u.enemy && distance(u, this.unit(u.enemy)) <= attackRange + 1e-8;
   }
   step(n = 1) {
     if (!Number.isSafeInteger(n) || n < 0)
       throw RangeError("Expected whole ticks");
     for (let i = 0; i < n; i++) {
       this.ticks++;
+      // Read all targets before moving so pursuit is independent of unit order.
+      const moves: [Unit, Point][] = [];
       for (const u of this.units) {
-        const t = u.target;
+        const t = u.enemy ? this.unit(u.enemy) : u.target;
         if (!t) continue;
         const d = distance(u, t);
-        if (d <= 2) this.place(u.id, t.x, t.y);
-        else {
-          u.x += (2 * (t.x - u.x)) / d;
-          u.y += (2 * (t.y - u.y)) / d;
+        const remaining = d - (u.enemy ? attackRange : 0);
+        if (u.target && d <= 2) {
+          moves.push([u, t]);
+          u.target = undefined;
+        } else if (remaining > 1e-8) {
+          const fraction = Math.min(2, remaining) / d;
+          moves.push([
+            u,
+            {
+              x: u.x + (t.x - u.x) * fraction,
+              y: u.y + (t.y - u.y) * fraction,
+            },
+          ]);
         }
       }
+      for (const [u, pos] of moves) Object.assign(u, pos);
     }
   }
   influence(x: number, y: number) {

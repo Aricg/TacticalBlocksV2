@@ -47,43 +47,12 @@
   span {
     margin-left: auto;
   }
-  button,
   aside,
   canvas {
     border: 1px solid #2b3747;
     border-radius: 10px;
     background: #141c28;
     color: inherit;
-  }
-  button {
-    padding: 11px 15px;
-    cursor: pointer;
-    font: inherit;
-  }
-  button:hover {
-    background: #202d3c;
-  }
-  button.active {
-    border-color: #73dbba;
-    background: #16312f;
-    color: #90f0d3;
-  }
-  nav {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 9px;
-    margin: 10px 0 18px;
-  }
-  nav button {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px;
-    text-align: left;
-  }
-  svg {
-    width: 42px;
-    flex: none;
   }
   section {
     align-items: stretch;
@@ -96,7 +65,14 @@
     display: block;
     width: 100%;
     touch-action: none;
-    cursor: crosshair;
+    cursor: default;
+  }
+  #order {
+    color: #77e3c2;
+    margin: 0;
+  }
+  h2 {
+    margin: 8px 0 0;
   }
   aside {
     width: 280px;
@@ -131,13 +107,7 @@
     margin-top: 12px;
     flex-wrap: wrap;
   }
-  #tips {
-    margin-bottom: 0;
-  }
   @media (max-width: 1180px) {
-    nav {
-      grid-template-columns: repeat(3, 1fr);
-    }
     section {
       display: block;
     }
@@ -146,63 +116,55 @@
       width: 100%;
     }
   }
-  @media (max-width: 640px) {
-    nav {
-      grid-template-columns: 1fr 1fr;
-    }
-    header small,
-    svg {
-      display: none;
-    }
-    button {
-      padding: 8px;
-    }
-    header {
-      gap: 6px;
-    }
-  }
 </style>
 <main>
   <header>
-    <b><em>◉</em> Fieldwork</b><small> / Position lab</small><span></span
-    ><button id="pause">Ⅱ &nbsp; Pause</button><button id="step">Step</button
-    ><button id="reset">↺ Reset</button>
+    <b><em>◉</em> Fieldwork</b><small> / Position lab</small>
   </header>
-  <label>Scenarios</label>
-  <nav></nav>
   <section>
     <article>
       <canvas width="1350" height="900"></canvas>
       <footer>
         <div style="color: #57bdff">● Blue</div>
         <div style="color: #ff856b">● Coral</div>
-        ── Front <span>Drag to place · Select then click to move</span>
+        ── Front
+        <span
+          >Left-click or drag to select · Shift to add · Right-click to move or
+          attack</span
+        >
       </footer>
+      <p>
+        S to stop · Esc to deselect · Attacks track targets without dealing
+        damage.
+      </p>
     </article>
     <aside>
       <label>Unit inspector</label>
       <h2 id="unit"></h2>
-      <hr />
-      <label>Exposure</label>
-      <div id="score"></div>
-      <p>
-        Allies reduce isolation. Enemies on opposite sides increase the surround
-        score.
-      </p>
-      <div id="bars"></div>
-      <hr />
-      <label>Influence at unit</label>
-      <p id="values"></p>
-      <hr />
-      <label>Exposure ring</label>
-      <p
-        style="
-          background: linear-gradient(90deg, #67edbb, #ffd366, #ff546a);
-          height: 5px;
-          border-radius: 4px;
-        "
-      ></p>
-      <div class="row">Low<span>High</span></div>
+      <p id="order"></p>
+      <div id="details">
+        <hr />
+        <label>Exposure</label>
+        <div id="score"></div>
+        <p>
+          Allies reduce isolation. Enemies on opposite sides increase the
+          surround score.
+        </p>
+        <div id="bars"></div>
+        <hr />
+        <label>Influence at unit</label>
+        <p id="values"></p>
+        <hr />
+        <label>Exposure ring</label>
+        <p
+          style="
+            background: linear-gradient(90deg, #67edbb, #ffd366, #ff546a);
+            height: 5px;
+            border-radius: 4px;
+          "
+        ></p>
+        <div class="row">Low<span>High</span></div>
+      </div>
     </aside>
   </section>
 </main>
