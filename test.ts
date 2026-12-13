@@ -90,8 +90,8 @@ test("withdrawal restores baseline continuously and replays exactly", () => {
   assert.deepEqual(run(withdrawal()), scores);
 });
 test("fractional placement and moves for both teams", () => {
-  const f = new Field();
   for (const id of ["A1", "B1"]) {
+    const f = new Field();
     f.place(id, 10.25, 15);
     f.move(id, 13.25, 19);
     f.step();
@@ -490,4 +490,130 @@ test("surround increases damage per hit at equal enemy distances", () => {
   grouped.step();
   surrounded.step();
   assert.ok(surrounded.unit("A1").hp < grouped.unit("A1").hp);
+});
+
+function checkClearance(f: Field) {
+  for (const a of f.units)
+    for (const b of f.units) {
+      if (a.id < b.id)
+        assert.ok(
+          Math.hypot(a.x - b.x, a.y - b.y) >= 44 - 1e-7,
+          a.id + " overlapped " + b.id,
+        );
+    }
+}
+
+test("a retreat through an allied line opens gaps and both ranks reform", () => {
+  const f = new Field();
+  const blue = f.units.filter((u) => u.side === "A");
+  const rows = blue.map((u) => u.y);
+  const rear = blue.map((u, i) => {
+    const id = "A" + (i + 6);
+    f.place(id, 200, u.y);
+    return f.unit(id);
+  });
+  f.moveGroup(
+    blue.map((u) => u.id),
+    80,
+    300,
+  );
+  let maxShift = 0;
+  for (let i = 0; i < 200; i++) {
+    f.step();
+    checkClearance(f);
+    for (const [j, u] of rear.entries())
+      maxShift = Math.max(maxShift, Math.hypot(u.x - 200, u.y - rows[j]));
+  }
+  assert.ok(maxShift > 0 && maxShift <= 24 + 1e-8);
+  assert.deepEqual(
+    rear.map((u) => [u.x, u.y]),
+    rows.map((y) => [200, y]),
+  );
+  assert.deepEqual(
+    blue.map((u) => [u.x, u.y]),
+    rows.map((y) => [80, y]),
+  );
+});
+
+test("teammates can exchange places deterministically and pass at the field edge", () => {
+  function run(reverse: boolean, edge: boolean) {
+    const f = new Field();
+    f.units = [];
+    const y = edge ? 0 : 300;
+    f.place("A1", 200, y);
+    f.place("A2", 350, y);
+    f.move("A1", 500, y);
+    if (!edge) f.move("A2", 200, y);
+    if (reverse) f.units.reverse();
+    const history = [];
+    for (let i = 0; i < 220; i++) {
+      f.step();
+      checkClearance(f);
+      history.push(f.units.map((u) => [u.id, u.x, u.y]).sort());
+    }
+    assert.equal(f.unit("A1").x, 500);
+    assert.equal(f.unit("A2").x, edge ? 350 : 200);
+    return history;
+  }
+  assert.deepEqual(run(false, false), run(true, false));
+  run(false, true);
+});
+
+test("defenders close a narrow gap, block movement, then release a retreat", () => {
+  const f = opponents([
+    [120, -52.5],
+    [120, 52.5],
+  ]);
+  f.move("A1", 750, 300);
+  for (let i = 0; i < 110; i++) {
+    f.step();
+    checkClearance(f);
+  }
+  const a = f.unit("A1");
+  assert.ok(a.x < 570 && a.blocked && a.hp < 100);
+  assert.ok(f.unit("B1").y > 247.5 && f.unit("B2").y < 352.5);
+  assert.ok(f.unit("B1").y <= 263.5 && f.unit("B2").y >= 336.5);
+  const health = a.hp;
+  f.move("A1", 300, 300);
+  f.step(160);
+  assert.equal(a.hp, health);
+  assert.equal(a.x, 300);
+  assert.equal(a.blocked, undefined);
+  assert.equal(f.unit("B1").y, 247.5);
+  assert.equal(f.unit("B2").y, 352.5);
+});
+
+test("head-on enemies block each other, but a wide gap stays open", () => {
+  const f = opponents([[120, 0]]);
+  f.move("A1", 650, 300);
+  f.move("B1", 350, 300);
+  f.step(60);
+  checkClearance(f);
+  assert.equal(f.unit("A1").blocked, "B1");
+  assert.equal(f.unit("B1").blocked, "A1");
+  assert.equal(f.unit("A1").x, 488);
+  assert.equal(f.unit("B1").x, 532);
+  const g = opponents([
+    [120, -72],
+    [120, 72],
+  ]);
+  g.move("A1", 750, 300);
+  g.step(180);
+  assert.equal(g.unit("A1").x, 750);
+  assert.equal(g.unit("B1").y, 228);
+});
+
+test("a blocked order resumes when the defender leaves", () => {
+  const f = opponents([[120, 0]]);
+  f.move("A1", 750, 300);
+  f.step(60);
+  assert.equal(f.unit("A1").blocked, "B1");
+  f.move("B1", 570, 50);
+  for (let i = 0; i < 180; i++) {
+    f.step();
+    checkClearance(f);
+  }
+  assert.equal(f.unit("A1").x, 750);
+  assert.equal(f.unit("A1").blocked, undefined);
+  assert.equal(f.unit("A1").target, undefined);
 });

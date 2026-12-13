@@ -30,7 +30,9 @@ f.stop('A1')
 console.log(f.units, f.influence(450, 300), f.exposure('A1'))
 ```
 
-Coordinates run from (0,0) at top left to (900,600). New A or B prefixed IDs add units. Placement clears any order. Units travel two units per tick at 60 ticks per second and can overlap.
+Coordinates run from (0,0) at top left to (900,600). New A or B prefixed IDs add units. Placement clears any order. Units travel up to two units per tick at 60 ticks per second. Movement keeps centers at least 44 field units apart. Direct test placement bypasses collisions.
+
+Idle allies can sidestep up to 24 units to make room. Idle defenders can shift up to 16 units toward an incoming route to close a narrow gap. Both try to return when clear. Units in combat hold against friendly traffic. Ground orders blocked by an enemy stay active and resume if the route opens. Right-click elsewhere to withdraw or steer around the obstacle. Collision handling is local and does not search for paths around formations.
 
 Each circle contributes max(0, 1 − distance/220)². The overlay shows the stronger side. The white front uses the same curve within 105 units of each circle, then smoothly extends its contribution beyond the usual range. This lets the line cross neutral space and can shift it slightly from the exact color boundary. Line orders sample this contour at order time. Influence and exposure keep their original falloff. Closed loops are shown only when they contain a unit of the team controlling the interior. Fronts reaching the field edge stay visible. Rendering samples every three units. Simulation queries use continuous positions.
 

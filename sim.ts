@@ -1,3 +1,4 @@
+import { resolveMoves } from "./collision";
 import { advanceLimit, facing, sector, opponent, type Sector } from "./line";
 import { traceFront } from "./front";
 import { width, height, attackRange, weight } from "./geometry";
@@ -8,6 +9,8 @@ export type Unit = Point & {
   id: string;
   side: "A" | "B";
   target?: Point;
+  home?: Point;
+  blocked?: string;
   enemy?: string;
   sector?: Sector;
   hp: number;
@@ -49,6 +52,8 @@ export class Field {
         target: undefined,
         enemy: undefined,
         sector: undefined,
+        home: undefined,
+        blocked: undefined,
       });
     else this.units.push({ id, side, x, y, hp: maxHealth, nextHit: 0 });
   }
@@ -62,6 +67,8 @@ export class Field {
     const u = this.unit(id);
     u.enemy = undefined;
     u.sector = undefined;
+    u.home = undefined;
+    u.blocked = undefined;
     u.target = { x, y };
   }
   moveGroup(ids: string[], x: number, y: number) {
@@ -103,6 +110,8 @@ export class Field {
     const axis = facing(group.length > 1 ? group.sort(byId) : rank, clicked);
     for (const u of group) {
       u.target = undefined;
+      u.home = undefined;
+      u.blocked = undefined;
       u.sector = sector(u, rank, axis, front, clicked);
       u.enemy = opponent(u.sector, u, this.units)?.id;
     }
@@ -112,6 +121,8 @@ export class Field {
     u.target = undefined;
     u.enemy = undefined;
     u.sector = undefined;
+    u.home = undefined;
+    u.blocked = undefined;
   }
   inRange(id: string) {
     const u = this.unit(id);
@@ -169,6 +180,7 @@ export class Field {
     // Preserve the section after a casualty. Hold ground gained if no
     // other opponent is in that section, even if the clicked unit died.
     for (const u of this.units) {
+      if (u.blocked && dead.has(u.blocked)) u.blocked = undefined;
       if (!u.sector) continue;
       if (!this.units.some((v) => v.side !== u.side)) {
         this.stop(u.id);
@@ -184,8 +196,9 @@ export class Field {
     for (let i = 0; i < n; i++) {
       this.ticks++;
       // Read all targets before moving so pursuit is independent of unit order.
-      const moves: [Unit, Point][] = [];
+      const moves = new Map<Unit, Point>();
       for (const u of this.units) {
+        u.blocked = undefined;
         const contact = u.sector
           ? opponent(u.sector, u, this.units)
           : undefined;
@@ -195,22 +208,19 @@ export class Field {
         const d = distance(u, t);
         const remaining = d - (u.enemy ? attackRange : 0);
         if (u.target && d <= 2) {
-          moves.push([u, t]);
-          u.target = undefined;
+          moves.set(u, t);
         } else if (remaining > 1e-8) {
           const limit = u.sector ? advanceLimit(u, this.units, t) : Infinity;
           if (limit < 1e-8) continue;
           const fraction = Math.min(2, remaining, limit) / d;
-          moves.push([
-            u,
-            {
-              x: u.x + (t.x - u.x) * fraction,
-              y: u.y + (t.y - u.y) * fraction,
-            },
-          ]);
+          moves.set(u, {
+            x: u.x + (t.x - u.x) * fraction,
+            y: u.y + (t.y - u.y) * fraction,
+          });
         }
       }
-      for (const [u, pos] of moves) Object.assign(u, pos);
+      if (moves.size || this.units.some((u) => u.home))
+        resolveMoves(this.units, moves);
       this.resolveCombat();
     }
   }

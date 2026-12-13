@@ -135,7 +135,9 @@ function drawInspector() {
   const count = selected.length > 1 ? selected.length + " selected · " : "";
   function status(id: string) {
     const unit = field.unit(id);
+    if (unit.blocked) return "Blocked";
     if (field.engagedWith(unit)) return "Fighting";
+    if (unit.home) return "Making room";
     if (!unit.sector) return unit.target ? "Moving" : "Idle";
     const goal = unit.enemy ? field.unit(unit.enemy) : unit.sector.front;
     if (
@@ -148,7 +150,9 @@ function drawInspector() {
   const states = selected.map(status);
   const detail =
     selected.length === 1
-      ? states[0] + " " + (field.engagedWith(u)?.id ?? u.enemy ?? "")
+      ? u.blocked
+        ? "Blocked by " + u.blocked
+        : states[0] + " " + (field.engagedWith(u)?.id ?? u.enemy ?? "")
       : [...new Set(states)]
           .map(
             (state) =>
