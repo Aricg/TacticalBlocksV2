@@ -1,5 +1,6 @@
 import { height, width } from "./geometry";
 import type { Point, Unit } from "./sim";
+import { frontFacing, type traceFront } from "./front";
 
 const depth = 30,
   interval = 26;
@@ -13,17 +14,18 @@ export function formation(
   count: number,
   center: Point,
   occupied: Point[] = [],
+  forward: Point = { x: side === "A" ? 1 : -1, y: 0 },
 ) {
   const front = Math.min(count, 5);
   const slots = Array.from({ length: count }, (_, i) => {
     const rear = i >= front;
     const size = rear ? count - front : front;
+    const along = depth * ((count - front) / count - Number(rear));
+    const across =
+      (side === "A" ? 1 : -1) * interval * ((i % 5) - (size - 1) / 2);
     return {
-      x:
-        (side === "A" ? 1 : -1) *
-        depth *
-        ((count - front) / count - Number(rear)),
-      y: interval * ((i % 5) - (size - 1) / 2),
+      x: forward.x * along - forward.y * across,
+      y: forward.y * along + forward.x * across,
     };
   });
   const xs = slots.map((p) => p.x),
@@ -62,12 +64,19 @@ export function formation(
 
 // A ten-unit group has only 1024 possible subsets of filled positions.
 // Minimize total squared travel, which favors short, uncrossed moves.
-export function regroup(members: Unit[], occupied: Point[]) {
+export function regroup(
+  members: Unit[],
+  occupied: Point[],
+  front: ReturnType<typeof traceFront>,
+) {
   const center = {
     x: mean(members.map((u) => u.x)),
     y: mean(members.map((u) => u.y)),
   };
-  const slots = formation(members[0].side, members.length, center, occupied);
+  const side = members[0].side;
+  const slots = formation(
+    side, members.length, center, occupied, frontFacing(front, center, side),
+  );
   const costs = new Float64Array(1 << members.length).fill(Infinity);
   const choice = new Uint8Array(costs.length);
   function assign(i: number, mask: number): number {

@@ -73,8 +73,9 @@ export class Field {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(u);
     }
+    const front = traceFront(this);
     for (const members of groups.values()) {
-      const destinations = regroup(members, occupied);
+      const destinations = regroup(members, occupied, front);
       occupied.push(...destinations);
       for (const p of destinations) {
         if (distance(this.unit(p.id), p) < 1e-8) this.stop(p.id);

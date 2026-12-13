@@ -1,4 +1,4 @@
-import type { Field } from "./sim";
+import type { Field, Point as Position, Unit } from "./sim";
 import { width, height, influenceRadius, weight } from "./geometry";
 
 // Follow the simulation curve up close. Beyond one unit spacing, extend
@@ -34,6 +34,55 @@ function sample(field: Field, x: number, y: number, inverseArea: number) {
 
 type Point = [number, number];
 type Segment = [Point, Point];
+
+// Face across the nearest part of the white front, from friendly territory
+// into enemy territory. Average over a rank's width to smooth grid corners.
+export function frontFacing(
+  segments: Segment[],
+  center: Position,
+  side: Unit["side"],
+): Position {
+  let nearest: Segment | undefined;
+  let point = center;
+  let distance = Infinity;
+  for (const segment of segments) {
+    const [[x, y], [xx, yy]] = segment;
+    const dx = xx - x,
+      dy = yy - y;
+    const length2 = dx * dx + dy * dy;
+    if (!length2) continue;
+    const t = Math.max(0, Math.min(1,
+      ((center.x - x) * dx + (center.y - y) * dy) / length2));
+    const p = { x: x + t * dx, y: y + t * dy };
+    const d = (p.x - center.x) ** 2 + (p.y - center.y) ** 2;
+    if (d < distance) {
+      nearest = segment;
+      point = p;
+      distance = d;
+    }
+  }
+  if (!nearest) return { x: side === "A" ? 1 : -1, y: 0 };
+  let x = 0,
+    y = 0;
+  for (const [[ax, ay], [bx, by]] of segments) {
+    const d2 =
+      ((ax + bx) / 2 - point.x) ** 2 + ((ay + by) / 2 - point.y) ** 2;
+    const weight = Math.max(0, 1 - d2 / 52 ** 2);
+    // traceFront keeps blue on the right of each directed segment.
+    x += (by - ay) * weight;
+    y -= (bx - ax) * weight;
+  }
+  if (Math.hypot(x, y) < 1e-8) {
+    x = nearest[1][1] - nearest[0][1];
+    y = nearest[0][0] - nearest[1][0];
+  }
+  const length = Math.hypot(x, y) * (side === "A" ? 1 : -1);
+  return {
+    x: Math.abs(x) < 1e-10 ? 0 : x / length,
+    y: Math.abs(y) < 1e-10 ? 0 : y / length,
+  };
+}
+
 export const spacing = 3,
   columns = width / spacing,
   rows = height / spacing;
