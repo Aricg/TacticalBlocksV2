@@ -16,13 +16,13 @@ export function formation(
   occupied: Point[] = [],
   forward: Point = { x: side === "A" ? 1 : -1, y: 0 },
 ) {
-  const front = Math.min(count, 5);
+  const front = Math.min(count, Math.max(5, Math.ceil(count / 2)));
   const slots = Array.from({ length: count }, (_, i) => {
     const rear = i >= front;
     const size = rear ? count - front : front;
     const along = depth * ((count - front) / count - Number(rear));
     const across =
-      (side === "A" ? 1 : -1) * interval * ((i % 5) - (size - 1) / 2);
+      (side === "A" ? 1 : -1) * interval * ((i % front) - (size - 1) / 2);
     return {
       x: forward.x * along - forward.y * across,
       y: forward.y * along + forward.x * across,
@@ -62,8 +62,8 @@ export function formation(
   throw Error("No space for formation");
 }
 
-// A ten-unit group has only 1024 possible subsets of filled positions.
-// Minimize total squared travel, which favors short, uncrossed moves.
+// Hungarian assignment minimizes squared travel in cubic time, so a whole
+// army can reform without the exponential cost of enumerating slot subsets.
 export function regroup(
   members: Unit[],
   occupied: Point[],
@@ -77,27 +77,55 @@ export function regroup(
   const slots = formation(
     side, members.length, center, occupied, frontFacing(front, center, side),
   );
-  const costs = new Float64Array(1 << members.length).fill(Infinity);
-  const choice = new Uint8Array(costs.length);
-  function assign(i: number, mask: number): number {
-    if (i === members.length) return 0;
-    if (costs[mask] !== Infinity) return costs[mask];
-    for (const [j, p] of slots.entries()) {
-      if (mask & (1 << j)) continue;
-      const d = (members[i].x - p.x) ** 2 + (members[i].y - p.y) ** 2;
-      const cost = d + assign(i + 1, mask | (1 << j));
-      if (cost < costs[mask]) {
-        costs[mask] = cost;
-        choice[mask] = j;
+  const n = members.length;
+  const row = new Float64Array(n + 1),
+    column = new Float64Array(n + 1),
+    matched = new Int32Array(n + 1),
+    previous = new Int32Array(n + 1);
+  for (let i = 1; i <= n; i++) {
+    matched[0] = i;
+    let j = 0;
+    const costs = new Float64Array(n + 1).fill(Infinity);
+    const used = new Uint8Array(n + 1);
+    do {
+      used[j] = 1;
+      const u = members[matched[j] - 1];
+      let delta = Infinity,
+        next = 0;
+      for (let k = 1; k <= n; k++) {
+        if (used[k]) continue;
+        const p = slots[k - 1];
+        const cost =
+          (u.x - p.x) ** 2 + (u.y - p.y) ** 2 - row[matched[j]] - column[k];
+        if (cost < costs[k]) {
+          costs[k] = cost;
+          previous[k] = j;
+        }
+        if (costs[k] < delta) {
+          delta = costs[k];
+          next = k;
+        }
       }
-    }
-    return costs[mask];
+      for (let k = 0; k <= n; k++) {
+        if (used[k]) {
+          row[matched[k]] += delta;
+          column[k] -= delta;
+        } else costs[k] -= delta;
+      }
+      j = next;
+    } while (matched[j]);
+    do {
+      const k = previous[j];
+      matched[j] = matched[k];
+      j = k;
+    } while (j);
   }
-  assign(0, 0);
-  let mask = 0;
-  return members.map((u) => {
-    const j = choice[mask];
-    mask |= 1 << j;
-    return { id: u.id, ...slots[j] };
-  });
+  const destinations = new Array<Point & { id: string }>(n);
+  for (let j = 1; j <= n; j++) {
+    destinations[matched[j] - 1] = {
+      id: members[matched[j] - 1].id,
+      ...slots[j - 1],
+    };
+  }
+  return destinations;
 }

@@ -14,13 +14,13 @@ On a clean checkout, run `npm ci` with Node 22.12+ first. From the project direc
 
 Start reuses a running server. A new server uses http://localhost:5173/ and logs to `node_modules/.fieldwork.log`. Set `BROWSER=none` before the start command to skip opening the browser. For foreground development, `npm run dev` still works.
 
-Each army has 30 units in three groups of ten. Groups I, II and III deploy five abreast and two ranks deep. The rear rank supports the front and steps into vacancies during a line attack.
+Each army starts with 30 units in three groups of ten. Groups I, II and III deploy five abreast and two ranks deep. Group membership changes when you press F. The rear rank supports the front and steps into vacancies during a line attack.
 
 - Click a numbered flag or double-click a unit to select its surviving group. Shift-click another flag to add its group.
 - Left-click a unit on either side to select it. Drag a box for a group. Shift-click toggles individual units and Shift-drag adds to a selection. Groups stay on one team. A box covering both sides favors the team you started dragging on, then the selected team.
 - Right-click open ground to move. Groups keep their spacing. Right-click an opponent to order a line attack. Each selected unit faces the closest enemy in its own section. Red brackets show those matchups. Units stop within 30.4 field units and fight. Right-click open ground to withdraw.
 - Each order uses the friendly rank’s orientation and the current white front. Sideways limits are halfway to the next ally on each side, capped at 30.4 units. Units switch opponents as enemies cross those limits. A unit with attacking neighbors can advance up to 30.4 units ahead of the leading neighbor. An empty section advances to the front without going past the opposing rank. Issue another attack to redraw the sections.
-- Press F with any member selected to re-form the entire surviving group around its current center. This replaces its orders. Each selected group reforms separately, aligning its ranks with the nearest white front and facing into enemy territory, filling the front rank first. The direction is sampled when you press F; without a front, groups use their original facing. Units walk into place and enemies can block them. Detached units stay where you send them until you give another order.
+- Press F to make exactly the selected units into one group around their current center, merging selections across existing groups or splitting off selected members. Unselected units keep their groups and orders. The formation widens with the selection: 10 units form 5 × 2, 20 form 10 × 2, and 30 form 15 × 2. Smaller selections fill up to five front slots before adding a rear rank. Ranks align with the nearest white front, facing enemy territory. The direction is sampled when you press F; without a front, groups use their original facing. Units walk into place and enemies can block them. Flags and double-clicks select the new group.
 - Press S to stop selected units. Click empty ground or press Escape to deselect without canceling orders. The inspector tracks the first unit in the selection.
 
 Each unit has 100 HP. Units automatically strike an enemy in range once per second, including while idle or moving. They favor their assigned opponent in range, then the nearest enemy. Only a line attack causes pursuit. A hit costs the defender `round(8 × (1 + exposure / 50))` HP. Both sides strike simultaneously. Defeated units disappear from the field and stop contributing influence. Survivors hold ground or engage the next opponent in their section. Reload the page for a fresh battle.
@@ -38,7 +38,7 @@ f.step(180)
 console.log(f.unit('A13').hp, f.hits)
 f.moveGroup(center, 319, 300)
 f.step(200)
-f.reform(['A13'])
+f.reform(center)
 console.log(f.units, f.influence(450, 300), f.exposure('A1'))
 ```
 

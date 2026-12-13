@@ -729,7 +729,7 @@ test("reform brings a scattered group together locally and preserves other order
   const center = points.reduce((s, [x]) => s + x, 0) / 10;
   const centerY = points.reduce((s, [, y]) => s + y, 0) / 10;
   const forward = frontFacing(traceFront(f), { x: center, y: centerY }, "A");
-  assert.deepEqual(f.reform(["A13"]), ids);
+  assert.deepEqual(f.reform(ids), ids);
   const slots = ids.map((id) => f.unit(id).target!);
   const along = (p: { x: number; y: number }) =>
     (p.x - center) * forward.x + (p.y - centerY) * forward.y;
@@ -759,7 +759,7 @@ test("reform brings a scattered group together locally and preserves other order
   assert.equal(f.unit("B13").x, 566);
 });
 
-test("reform fills shortened front ranks first and keeps groups separate", () => {
+test("reform fills a shortened front rank first", () => {
   const f = new Field();
   f.units = f.units.filter(
     (u) =>
@@ -768,7 +768,7 @@ test("reform fills shortened front ranks first and keeps groups separate", () =>
       ),
   );
   const front = traceFront(f);
-  const axes = ["B4", "B27"].map((id) => {
+  const axes = ["B4"].map((id) => {
     const members = f.groupOf(id).map((id) => f.unit(id));
     const center = {
       x: members.reduce((sum, u) => sum + u.x, 0) / members.length,
@@ -776,19 +776,17 @@ test("reform fills shortened front ranks first and keeps groups separate", () =>
     };
     return frontFacing(front, center, "B");
   });
-  const ids = f.reform(["B4", "B10", "B27"]);
-  assert.equal(ids.length, 11);
+  const ids = f.reform(f.groupOf("B4"));
+  assert.equal(ids.length, 7);
   f.step(160);
   const first = f.groupOf("B4").map((id) => f.unit(id));
-  const third = f.groupOf("B27").map((id) => f.unit(id));
   assert.equal(
     first.filter((u) => Math.abs(u.x * axes[0].x + u.y * axes[0].y -
       Math.max(...first.map((v) => v.x * axes[0].x + v.y * axes[0].y))) < 1e-8).length,
     5,
   );
-  const depths = third.map((u) => u.x * axes[1].x + u.y * axes[1].y);
-  assert.ok(Math.max(...depths) - Math.min(...depths) < 1e-8);
-  assert.ok(first.every((u) => u.y < 200) && third.every((u) => u.y > 400));
+  assert.ok(first.every((u) => u.y < 200));
+  assert.equal(f.unit("B27").target, undefined);
   const before = ids.map((id) => [f.unit(id).x, f.unit(id).y]);
   f.step(20);
   assert.deepEqual(
@@ -799,24 +797,26 @@ test("reform fills shortened front ranks first and keeps groups separate", () =>
 
 test("reform follows horizontal and diagonal fronts for both sides, including casualties", () => {
   for (const angle of [Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
-    for (const count of [10, 7]) {
+    for (const count of [10, 7, 30]) {
       const f = new Field();
       f.units = [];
       const forward = { x: Math.cos(angle), y: Math.sin(angle) };
       for (const side of ["A", "B"] as const) {
         const sign = side === "A" ? 1 : -1;
+        const files = Math.max(5, Math.ceil(count / 2));
         for (let i = 0; i < count; i++) {
-          const rear = i >= 5;
-          const size = rear ? count - 5 : 5;
+          const rear = i >= files;
+          const size = rear ? count - files : files;
           const along = -sign * (110 + (rear ? 30 : 0));
-          const across = 26 * ((i % 5) - (size - 1) / 2);
+          const across = 26 * ((i % files) - (size - 1) / 2);
           const id = side + (i + 1);
           f.place(id, 450 + forward.x * along - forward.y * across,
             300 + forward.y * along + forward.x * across);
           f.unit(id).group = 1;
         }
       }
-      f.reform(["A1", "B1"]);
+      f.reform(f.groupOf("A1"));
+      f.reform(f.groupOf("B1"));
       for (const side of ["A", "B"] as const) {
         const sign = side === "A" ? 1 : -1;
         const members = f.units.filter((u) => u.side === side);
@@ -826,8 +826,9 @@ test("reform follows horizontal and diagonal fronts for both sides, including ca
         const ranks = [...new Set(depths)].sort((a, b) => b - a);
         assert.equal(ranks.length, 2);
         assert.ok(Math.abs(ranks[0] - ranks[1] - 30) < 1e-3);
-        assert.equal(depths.filter((d) => d === ranks[0]).length, 5);
-        assert.equal(depths.filter((d) => d === ranks[1]).length, count - 5);
+        const files = Math.max(5, Math.ceil(count / 2));
+        assert.equal(depths.filter((d) => d === ranks[0]).length, files);
+        assert.equal(depths.filter((d) => d === ranks[1]).length, count - files);
         for (const axis of ["x", "y"] as const) {
           assert.ok(Math.abs(destinations.reduce((s, p) => s + p[axis], 0) -
             members.reduce((s, p) => s + p[axis], 0)) < 1e-6);
@@ -845,7 +846,8 @@ test("reform turns existing vertical ranks to a horizontal front", () => {
     const y = u.side === "A" ? u.y - 150 : 750 - u.y;
     f.place(u.id, x, y);
   }
-  f.reform(["A13", "B13"]);
+  f.reform(f.groupOf("A13"));
+  f.reform(f.groupOf("B13"));
   for (const side of ["A", "B"] as const) {
     const slots = f.units.filter((u) => u.side === side).map((u) => u.target!);
     assert.equal(new Set(slots.map((p) => Math.round(p.x))).size, 5);
@@ -860,13 +862,13 @@ test("reform without an opposing front uses the original facing", () => {
   const f = new Field();
   f.units = f.units.filter((u) => u.side === "B" && u.group === 2);
   f.place("B13", 700, 350);
-  f.reform(["B13"]);
+  f.reform(f.groupOf("B13"));
   const slots = f.units.map((u) => u.target ?? u);
   assert.equal(new Set(slots.map((p) => p.x)).size, 2);
   assert.equal(new Set(slots.map((p) => p.y)).size, 5);
 });
 
-test("selected groups follow different local sections of a bent front", () => {
+test("separate reform orders can follow different local sections of a bent front", () => {
   const f = new Field();
   f.units = [];
   for (const group of [1, 2]) {
@@ -883,7 +885,7 @@ test("selected groups follow different local sections of a bent front", () => {
       }
     }
   }
-  f.reform(["A1", "B1", "A11", "B11"]);
+  for (const id of ["A1", "B1", "A11", "B11"]) f.reform(f.groupOf(id));
   for (const id of ["A1", "B1", "A11", "B11"]) {
     const members = f.groupOf(id).map((id) => f.unit(id));
     const axis = members[0].group === 1 ? "x" : "y";
@@ -892,4 +894,85 @@ test("selected groups follow different local sections of a bent front", () => {
     assert.equal(ranks.length, 2);
     assert.ok(Math.abs(ranks[1] - ranks[0] - 30) < 0.01);
   }
+});
+
+test("F merges selected formations into one wider group that moves and attacks together", () => {
+  for (const count of [20, 30]) {
+    const f = new Field();
+    const ids = f.units.filter((u) => u.side === "A").slice(0, count).map((u) => u.id);
+    const untouched = f.units.filter((u) => !ids.includes(u.id));
+    const before = JSON.stringify(untouched);
+    assert.deepEqual(f.reform(ids), ids);
+    assert.equal(new Set(ids.map((id) => f.unit(id).group)).size, 1);
+    assert.deepEqual(new Set(f.groupOf(ids[0])), new Set(ids));
+    assert.equal(JSON.stringify(untouched), before);
+    const slots = ids.map((id) => f.unit(id).target ?? f.unit(id));
+    assert.equal(new Set(slots.map((p) => p.x)).size, 2);
+    assert.equal(new Set(slots.map((p) => p.y)).size, count / 2);
+    assert.equal(new Set(slots.map((p) => `${p.x},${p.y}`)).size, count);
+    f.step(400);
+    for (const [i, id] of ids.entries()) {
+      assert.equal(f.unit(id).x, slots[i].x);
+      assert.equal(f.unit(id).y, slots[i].y);
+      assert.equal(f.unit(id).target, undefined);
+    }
+    const group = f.unit(ids[0]).group;
+    f.reform(ids);
+    assert.equal(f.unit(ids[0]).group, group);
+    f.moveGroup(f.groupOf(ids[0]), 220, 300);
+    f.step(200);
+    assert.ok(ids.every((id) => !f.unit(id).target));
+    f.attackGroup(f.groupOf(ids[0]), "B13");
+    assert.ok(ids.every((id) => f.unit(id).sector));
+    assert.equal(ids.filter((id) => f.unit(id).sector?.leader).length, count / 2);
+  }
+});
+
+test("F uses only selected members and leaves the remaining groups and orders intact", () => {
+  const f = new Field();
+  f.move("A2", 170, 100);
+  f.attack("A12", "B12");
+  const ids = ["A1", "A6", "A11", "A16"];
+  const others = f.units.filter((u) => !ids.includes(u.id));
+  const before = JSON.stringify(others);
+  assert.deepEqual(f.reform([...ids, "A1"]), ids);
+  assert.deepEqual(new Set(f.groupOf("A1")), new Set(ids));
+  assert.equal(f.groupOf("A2").length, 8);
+  assert.equal(f.groupOf("A12").length, 8);
+  assert.equal(JSON.stringify(others), before);
+  f.reform(["A2"]);
+  assert.deepEqual(f.groupOf("A2"), ["A2"]);
+  assert.deepEqual(new Set(f.groupOf("A1")), new Set(ids));
+});
+
+test("formation slots scale beyond ten with no overlaps and deterministic assignment", () => {
+  for (const count of [1, 2, 4, 7, 11, 19, 31, 40]) {
+    const a = new Field();
+    a.units = [];
+    for (let i = 0; i < count; i++)
+      a.place("A" + (i + 1), 100 + 30 * Math.floor(i / 13), 100 + 30 * (i % 13));
+    const b = new Field();
+    b.units = structuredClone(a.units).reverse();
+    const ids = a.units.map((u) => u.id);
+    a.reform(ids);
+    b.reform(ids.slice().reverse());
+    const slots = ids.map((id) => a.unit(id).target ?? a.unit(id));
+    const files = Math.min(count, Math.max(5, Math.ceil(count / 2)));
+    assert.equal(new Set(slots.map((p) => p.x)).size, count > files ? 2 : 1);
+    assert.equal(new Set(slots.map((p) => p.y)).size, files + (count > files && count % 2 ? count - files : 0));
+    for (const id of ids) assert.deepEqual(a.unit(id), b.unit(id));
+    for (const p of slots) {
+      assert.ok(p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height);
+      for (const other of slots)
+        if (p !== other) assert.ok(Math.hypot(p.x - other.x, p.y - other.y) >= 26 - 1e-8);
+    }
+  }
+});
+
+test("empty reform is a no-op and mixed teams cannot merge", () => {
+  const f = new Field();
+  const before = JSON.stringify(f.units);
+  assert.deepEqual(f.reform([]), []);
+  assert.throws(() => f.reform(["A1", "B1"]), /one team/);
+  assert.equal(JSON.stringify(f.units), before);
 });

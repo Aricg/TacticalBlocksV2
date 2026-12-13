@@ -61,26 +61,31 @@ export class Field {
       .map((u) => u.id);
   }
   reform(ids: string[]) {
-    const selected = new Set(ids.flatMap((id) => this.groupOf(id)));
-    const groups = new Map<string, Unit[]>();
-    const occupied: Point[] = [];
-    for (const u of this.units.slice().sort(byId)) {
-      if (!selected.has(u.id)) {
-        occupied.push(u);
-        continue;
-      }
-      const key = u.group ? u.side + ":" + u.group : u.id;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(u);
-    }
-    const front = traceFront(this);
-    for (const members of groups.values()) {
-      const destinations = regroup(members, occupied, front);
-      occupied.push(...destinations);
-      for (const p of destinations) {
-        if (distance(this.unit(p.id), p) < 1e-8) this.stop(p.id);
-        else this.move(p.id, p.x, p.y);
-      }
+    const selected = new Set(ids);
+    const members = [...selected].map((id) => this.unit(id)).sort(byId);
+    if (!members.length) return [];
+    const side = members[0].side;
+    if (members.some((u) => u.side !== side))
+      throw Error("Choose units on one team");
+    const destinations = regroup(
+      members,
+      this.units.filter((u) => !selected.has(u.id)),
+      traceFront(this),
+    );
+    // Reuse a complete group's identity; partial selections split off and
+    // selections spanning groups merge under a new, selectable identity.
+    const oldGroup = members[0].group;
+    const complete =
+      oldGroup !== undefined &&
+      members.every((u) => u.group === oldGroup) &&
+      this.groupOf(members[0].id).length === members.length;
+    const group = complete ? oldGroup : Math.max(
+      0, ...this.units.filter((u) => u.side === side).map((u) => u.group ?? 0),
+    ) + 1;
+    for (const u of members) u.group = group;
+    for (const p of destinations) {
+      if (distance(this.unit(p.id), p) < 1e-8) this.stop(p.id);
+      else this.move(p.id, p.x, p.y);
     }
     return [...selected];
   }

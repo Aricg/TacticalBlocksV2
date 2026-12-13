@@ -8,6 +8,8 @@ const canvas = document.querySelector("canvas")!,
   c = canvas.getContext("2d")!;
 c.scale(1.5, 1.5);
 const colors = { A: "#57bdff", B: "#ff856b" };
+const groupLabel = (group: number) =>
+  ["I", "II", "III"][group - 1] ?? String(group);
 let selected = ["A13"];
 Object.assign(window, { field });
 const map = document.createElement("canvas");
@@ -49,8 +51,12 @@ function drawField() {
   c.lineCap = "round";
   c.stroke(front);
   // Small standards sit behind each group while it remains together.
-  for (const side of ["A", "B"] as const)
-    for (const group of [1, 2, 3]) {
+  for (const side of ["A", "B"] as const) {
+    const groups = new Set(
+      field.units.filter((u) => u.side === side).map((u) => u.group),
+    );
+    for (const group of groups) {
+      if (group === undefined) continue;
       const members = field.units.filter(
         (u) => u.side === side && u.group === group,
       );
@@ -60,8 +66,11 @@ function drawField() {
         (direction === 1 ? Math.min : Math.max)(...members.map((u) => u.x)) -
         direction * 32;
       const y = members.reduce((sum, u) => sum + u.y, 0) / members.length;
+      const centerX = members.reduce((sum, u) => sum + u.x, 0) / members.length;
+      const halfWidth = 13 * (Math.max(5, Math.ceil(members.length / 2)) - 1);
+      const radius = Math.hypot(15, halfWidth) + 30;
       if (
-        members.some((u) => Math.hypot(x - u.x, y - u.y) > 110) ||
+        members.some((u) => Math.hypot(centerX - u.x, y - u.y) > radius) ||
         field.units.some((u) => Math.hypot(x - u.x, y - u.y) < 22)
       )
         continue;
@@ -81,9 +90,10 @@ function drawField() {
       c.fillStyle = "#09111e";
       c.textAlign = "center";
       c.font = "bold 11px system-ui";
-      c.fillText(["I", "II", "III"][group - 1], direction, 4);
+      c.fillText(groupLabel(group), direction, 4);
       c.restore();
     }
+  }
   const marked = new Set<string>();
   for (const u of field.units) {
     if (
@@ -237,7 +247,7 @@ function drawInspector() {
   el("unit").style.color = colors[u.side];
   el("formation").textContent =
     u.group && selected.every((id) => field.unit(id).group === u.group)
-      ? "Group " + ["I", "II", "III"][u.group - 1]
+      ? "Group " + groupLabel(u.group)
       : "";
   el("score").innerHTML =
     `<strong style="color:${color}">${Math.round(total)}</strong> / 100`;

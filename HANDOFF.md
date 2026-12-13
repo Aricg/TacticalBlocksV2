@@ -1,6 +1,6 @@
 # Fieldwork handoff
 
-Canvas 2D RTS with three 5×2 groups per side. Units attack along their own section of the front. Keep the TypeScript simulation deterministic and independent of the UI.
+Canvas 2D RTS starting with three 5×2 groups per side. F makes exactly the selected units into one group, merging or splitting existing groups. Formations widen to fit the selection in up to two ranks and align with the nearby white front. Flags and double-clicks use the current group membership. Units attack along their own section of the front. Keep the TypeScript simulation deterministic and independent of the UI.
 
 ## Start or reconnect
 
