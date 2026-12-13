@@ -1,3 +1,4 @@
+import { formation, regroup } from "./formation";
 import { resolveMoves } from "./collision";
 import { advanceLimit, facing, sector, opponent, type Sector } from "./line";
 import { traceFront } from "./front";
@@ -38,17 +39,12 @@ export class Field {
     this.speed = 2 * Math.sqrt(scale);
     for (const side of ["A", "B"] as const) {
       for (const [i, center] of [120, 300, 480].entries()) {
-        for (let rank = 0; rank < 2; rank++)
-          for (let file = 0; file < 5; file++) {
-            const id = side + (i * 10 + rank * 5 + file + 1);
-            const x = 334 - rank * 30;
-            this.place(
-              id,
-              side === "A" ? x : width - x,
-              center + (file - 2) * 26,
-            );
-            this.unit(id).group = i + 1;
-          }
+        const origin = { x: side === "A" ? 319 : width - 319, y: center };
+        for (const [j, p] of formation(side, 10, origin).entries()) {
+          const id = side + (i * 10 + j + 1);
+          this.place(id, p.x, p.y);
+          this.unit(id).group = i + 1;
+        }
       }
     }
   }
@@ -63,6 +59,29 @@ export class Field {
             u.group === member.group),
       )
       .map((u) => u.id);
+  }
+  reform(ids: string[]) {
+    const selected = new Set(ids.flatMap((id) => this.groupOf(id)));
+    const groups = new Map<string, Unit[]>();
+    const occupied: Point[] = [];
+    for (const u of this.units.slice().sort(byId)) {
+      if (!selected.has(u.id)) {
+        occupied.push(u);
+        continue;
+      }
+      const key = u.group ? u.side + ":" + u.group : u.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(u);
+    }
+    for (const members of groups.values()) {
+      const destinations = regroup(members, occupied);
+      occupied.push(...destinations);
+      for (const p of destinations) {
+        if (distance(this.unit(p.id), p) < 1e-8) this.stop(p.id);
+        else this.move(p.id, p.x, p.y);
+      }
+    }
+    return [...selected];
   }
   check(x: number, y: number) {
     if (!(x >= 0 && x <= width && y >= 0 && y <= height))

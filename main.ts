@@ -381,6 +381,8 @@ window.onkeydown = (e) => {
     box = undefined;
     selected = [];
   }
+  if (e.key.toLowerCase() === "f" && !e.repeat && !box)
+    selected = field.reform(selected);
   if (e.key.toLowerCase() === "s") for (const id of selected) field.stop(id);
 };
 draw();

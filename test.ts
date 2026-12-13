@@ -708,3 +708,75 @@ test("a single file takes its facing from the group and advances together", () =
   assert.ok(f.unit("A18").x > 500);
   assert.equal(f.unit("A12").x, 334);
 });
+
+test("reform brings a scattered group together locally and preserves other orders", () => {
+  const f = new Field();
+  const ids = f.groupOf("A13");
+  f.move("A1", 120, 110);
+  const points = [
+    [100, 300],
+    [180, 280],
+    [310, 270],
+    [290, 200],
+    [210, 370],
+    [270, 400],
+    [185, 215],
+    [260, 240],
+    [145, 360],
+    [245, 310],
+  ];
+  ids.forEach((id, i) => f.place(id, points[i][0], points[i][1]));
+  const center = points.reduce((s, [x]) => s + x, 0) / 10;
+  assert.deepEqual(f.reform(["A13"]), ids);
+  const slots = ids.map((id) => f.unit(id).target!);
+  assert.equal(new Set(slots.map((p) => p.x)).size, 2);
+  assert.equal(new Set(slots.map((p) => p.y)).size, 5);
+  assert.ok(slots.every((p) => Math.abs(p.x - center) === 15));
+  for (let i = 0; i < 250; i++) {
+    f.step();
+    for (const id of ids)
+      for (const other of ids)
+        if (id < other) {
+          const a = f.unit(id),
+            b = f.unit(other);
+          assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 17.6 - 1e-8);
+        }
+  }
+  assert.deepEqual(
+    ids.map((id) => {
+      const { x, y } = f.unit(id);
+      return { x, y };
+    }),
+    slots,
+  );
+  assert.equal(f.unit("A1").x, 120);
+  assert.equal(f.unit("B13").x, 566);
+});
+
+test("reform fills shortened front ranks first and keeps groups separate", () => {
+  const f = new Field();
+  f.units = f.units.filter(
+    (u) =>
+      !["B1", "B2", "B3", "B21", "B22", "B23", "B24", "B25", "B26"].includes(
+        u.id,
+      ),
+  );
+  const ids = f.reform(["B4", "B10", "B27"]);
+  assert.equal(ids.length, 11);
+  f.step(160);
+  const first = f.groupOf("B4").map((id) => f.unit(id));
+  const third = f.groupOf("B27").map((id) => f.unit(id));
+  assert.equal(
+    first.filter((u) => u.x === Math.min(...first.map((v) => v.x))).length,
+    5,
+  );
+  assert.equal(new Set(third.map((u) => u.x)).size, 1);
+  assert.ok(first.every((u) => u.y < 200) && third.every((u) => u.y > 400));
+  const before = ids.map((id) => [f.unit(id).x, f.unit(id).y]);
+  f.reform(ids);
+  f.step(20);
+  assert.deepEqual(
+    ids.map((id) => [f.unit(id).x, f.unit(id).y]),
+    before,
+  );
+});
