@@ -4,6 +4,17 @@ import assert from "node:assert/strict";
 import { Field, width, height } from "./sim";
 import { traceFront } from "./front";
 
+// Original five-unit layout for the full-size positioning and collision fixtures.
+function singleRank() {
+  const f = new Field(1);
+  f.units = [];
+  for (const [i, y] of [300, 195, 405, 90, 510].entries()) {
+    f.place("A" + (i + 1), 360, y);
+    f.place("B" + (i + 1), 540, y);
+  }
+  return f;
+}
+
 const flank = [
   [96, 28],
   [96, -28],
@@ -17,7 +28,7 @@ const ring = [
   [0, -100],
 ];
 function opponents(offsets = flank.slice(0, 1)) {
-  const f = new Field();
+  const f = singleRank();
   f.units = [];
   f.place("A1", 450, 300);
   offsets.forEach(([x, y], i) => f.place("B" + (i + 1), 450 + x, 300 + y));
@@ -37,7 +48,7 @@ function withdrawal() {
   return f;
 }
 function splitLine() {
-  const f = new Field();
+  const f = singleRank();
   f.place("A1", 608, 253);
   f.place("A2", 678, 144);
   f.place("A3", 576, 453);
@@ -47,7 +58,7 @@ function splitLine() {
 }
 
 test("equal lines hold a centered front with neutral flanks", () => {
-  const f = new Field();
+  const f = singleRank();
   const initial = JSON.stringify(f.units);
   f.step(600);
   assert.equal(JSON.stringify(f.units), initial);
@@ -91,7 +102,7 @@ test("withdrawal restores baseline continuously and replays exactly", () => {
 });
 test("fractional placement and moves for both teams", () => {
   for (const id of ["A1", "B1"]) {
-    const f = new Field();
+    const f = singleRank();
     f.place(id, 10.25, 15);
     f.move(id, 13.25, 19);
     f.step();
@@ -121,7 +132,7 @@ test("zero influence still gives a continuous centered front and transparent ove
 test("fronts only end at field edges, including the split formation", () => {
   for (const f of [opponents(flank), opponents(ring), withdrawal()])
     assert.equal(traceFront(f).length, 0);
-  for (const f of [new Field(), opponents(), supported(), splitLine()]) {
+  for (const f of [singleRank(), opponents(), supported(), splitLine()]) {
     const ends = new Set<string>();
     const segments = traceFront(f);
     assert.ok(segments.length > 0);
@@ -135,7 +146,7 @@ test("fronts only end at field edges, including the split formation", () => {
 });
 
 test("dragging A5 between B3 and B5 keeps the distant left front smooth", () => {
-  const f = new Field();
+  const f = singleRank();
   f.place("A1", 647, 247);
   f.place("A3", 667, 325);
   f.place("B1", 523, 317);
@@ -174,7 +185,7 @@ test("the long-range front leaves overlay opacity tied to simulation influence",
 });
 
 test("B2's empty pocket disappears while the main front stays", () => {
-  const f = new Field();
+  const f = singleRank();
   const blue = [
     [432, 257],
     [400, 203],
@@ -214,7 +225,7 @@ test("a real surrounded unit keeps its closed front for either team", () => {
 
 test("frame timing starts at zero and never sends negative ticks", () => {
   const ticks = createFrameClock();
-  const f = new Field();
+  const f = singleRank();
   f.move("A1", 400, 300);
   for (const time of [100, 99, 109, 119, 1119]) f.step(ticks(time));
   assert.equal(f.ticks, 7);
@@ -222,7 +233,7 @@ test("frame timing starts at zero and never sends negative ticks", () => {
 });
 
 test("group moves keep offsets when the destination is near an edge", () => {
-  const f = new Field();
+  const f = singleRank();
   f.moveGroup(["B1", "B2", "B3"], 700, 20);
   f.step(300);
   assert.deepEqual(
@@ -235,7 +246,7 @@ test("group moves keep offsets when the destination is near an edge", () => {
   );
 });
 test("attack follows a moving target, holds range, and can be replaced", () => {
-  const f = new Field();
+  const f = singleRank();
   assert.throws(() => f.attack("A1", "A2"));
   f.move("A1", 10, 10);
   f.attack("A1", "B1");
@@ -258,7 +269,7 @@ test("attack follows a moving target, holds range, and can be replaced", () => {
 });
 test("simultaneous pursuit is independent of iteration order", () => {
   const run = (reverse: boolean) => {
-    const f = new Field();
+    const f = singleRank();
     if (reverse) f.units.reverse();
     f.attack("A1", "B1");
     f.attack("B1", "A1");
@@ -272,7 +283,7 @@ test("simultaneous pursuit is independent of iteration order", () => {
 test("a flank click orders five independent matchups for either side", () => {
   for (const side of ["A", "B"]) {
     const other = side === "A" ? "B" : "A";
-    const f = new Field();
+    const f = singleRank();
     const rank = f.units.filter((u) => u.side === side);
     const rows = rank.map((u) => u.y);
     f.attackGroup(rank.map((u) => u.id).reverse(), other + "4");
@@ -290,7 +301,7 @@ test("a flank click orders five independent matchups for either side", () => {
 });
 
 test("an empty sector holds at the curved front and picks up new opposition", () => {
-  const f = new Field();
+  const f = singleRank();
   f.units = f.units.filter((u) => u.id !== "B1");
   const crossing = traceFront(f)
     .flat()
@@ -310,7 +321,7 @@ test("an empty sector holds at the curved front and picks up new opposition", ()
 });
 
 test("a moving opponent changes sectors without dragging the rank sideways", () => {
-  const f = new Field();
+  const f = singleRank();
   f.attackGroup(["A1", "A2", "A3"], "B1");
   f.move("B1", 540, 150);
   for (let i = 0; i < 150; i++) {
@@ -327,7 +338,7 @@ test("a moving opponent changes sectors without dragging the rank sideways", () 
 });
 
 test("a lone defender cannot pull the wings through the line", () => {
-  const f = new Field();
+  const f = singleRank();
   f.units = f.units.filter((u) => u.side === "A" || u.id === "B4");
   const rank = f.units.filter((u) => u.side === "A");
   f.attackGroup(
@@ -344,7 +355,7 @@ test("a lone defender cannot pull the wings through the line", () => {
 });
 
 test("rotated ranks respect lateral limits and select the nearer opponent", () => {
-  const f = new Field();
+  const f = singleRank();
   f.units = [];
   for (let i = 1; i <= 3; i++) {
     f.place("A" + i, 100 * i, 100);
@@ -362,7 +373,7 @@ test("rotated ranks respect lateral limits and select the nearer opponent", () =
 });
 
 test("a lone retreat cannot pull an attacker away from its attacking neighbors", () => {
-  const f = new Field();
+  const f = singleRank();
   f.attackGroup(["A2", "A1", "A3"], "B1");
   f.step(80);
   f.move("B1", 880, 300);
@@ -398,7 +409,7 @@ test("contact triggers retaliation and reissuing orders cannot reset the cooldow
 
 test("equal lines exchange simultaneous hits and leave no stale front or targets", () => {
   for (const reverse of [false, true]) {
-    const f = new Field();
+    const f = singleRank();
     if (reverse) f.units.reverse();
     f.attackGroup(["A1", "A2", "A3", "A4", "A5"], "B4");
     f.step(51);
@@ -418,7 +429,7 @@ test("equal lines exchange simultaneous hits and leave no stale front or targets
 });
 
 test("a supported defender survives an isolated attack", () => {
-  const f = new Field();
+  const f = singleRank();
   f.attack("A1", "B1");
   f.step(600);
   assert.ok(!f.units.some((u) => u.id === "A1"));
@@ -427,7 +438,7 @@ test("a supported defender survives an isolated attack", () => {
 });
 
 test("losing the clicked defender preserves the rank and exposes the next opponent", () => {
-  const f = new Field();
+  const f = singleRank();
   f.place("B6", 630, 300);
   f.unit("B1").hp = 1;
   f.attackGroup(["A1", "A2", "A3"], "B1");
@@ -443,7 +454,7 @@ test("losing the clicked defender preserves the rank and exposes the next oppone
 });
 
 test("a victorious unit holds gained ground when its sector clears", () => {
-  const f = new Field();
+  const f = singleRank();
   f.unit("B1").hp = 1;
   f.attackGroup(["A1", "A2", "A3"], "B1");
   f.step(180);
@@ -456,7 +467,7 @@ test("a victorious unit holds gained ground when its sector clears", () => {
 });
 
 test("a detached flanker changes the outcome without redirecting the main line", () => {
-  const f = new Field();
+  const f = singleRank();
   f.move("A4", 430, 5);
   f.step(60);
   f.move("A4", 635, 5);
@@ -504,7 +515,7 @@ function checkClearance(f: Field) {
 }
 
 test("a retreat through an allied line opens gaps and both ranks reform", () => {
-  const f = new Field();
+  const f = singleRank();
   const blue = f.units.filter((u) => u.side === "A");
   const rows = blue.map((u) => u.y);
   const rear = blue.map((u, i) => {
@@ -537,7 +548,7 @@ test("a retreat through an allied line opens gaps and both ranks reform", () => 
 
 test("teammates can exchange places deterministically and pass at the field edge", () => {
   function run(reverse: boolean, edge: boolean) {
-    const f = new Field();
+    const f = singleRank();
     f.units = [];
     const y = edge ? 0 : 300;
     f.place("A1", 200, y);
@@ -616,4 +627,84 @@ test("a blocked order resumes when the defender leaves", () => {
   assert.equal(f.unit("A1").x, 750);
   assert.equal(f.unit("A1").blocked, undefined);
   assert.equal(f.unit("A1").target, undefined);
+});
+
+test("three mirrored battle groups per side are five across and two deep", () => {
+  const f = new Field();
+  assert.equal(f.units.length, 60);
+  for (const side of ["A", "B"])
+    for (const group of [1, 2, 3]) {
+      const units = f.units.filter((u) => u.side === side && u.group === group);
+      assert.equal(units.length, 10);
+      assert.equal(f.groupOf(units[0].id).length, 10);
+      assert.equal(new Set(units.map((u) => u.x)).size, 2);
+      assert.equal(new Set(units.map((u) => u.y)).size, 5);
+      for (const u of units) {
+        const mirror = f.unit((side === "A" ? "B" : "A") + u.id.slice(1));
+        assert.equal(mirror.y, u.y);
+        assert.equal(mirror.x + u.x, width);
+        assert.equal(units.filter((v) => u.y === v.y).length, 2);
+      }
+    }
+  assert.equal(traceFront(f).length, 200);
+  assert.ok(
+    traceFront(f)
+      .flat()
+      .every(([x]) => Math.abs(x - 450) < 1e-6),
+  );
+});
+
+test("a group can move as a block while the other wings hold", () => {
+  const f = new Field();
+  const ids = f.groupOf("B17");
+  const before = f.units.map((u) => [u.x, u.y]);
+  f.moveGroup(ids, 681, 300);
+  f.step(120);
+  assert.deepEqual(
+    f.units.map((u) => [u.x, u.y]),
+    before.map(([x, y], i) => [x + (ids.includes(f.units[i].id) ? 100 : 0), y]),
+  );
+});
+
+test("all 15 files advance in parallel and the second rank fills losses", () => {
+  for (const side of ["A", "B"]) {
+    const f = new Field();
+    const other = side === "A" ? "B" : "A";
+    const team = f.units.filter((u) => u.side === side);
+    const rows = team.map((u) => u.y);
+    f.attackGroup(
+      team.map((u) => u.id),
+      other + "30",
+    );
+    f.step(200);
+    assert.deepEqual(
+      team.map((u) => u.y),
+      rows,
+    );
+    assert.equal(team.filter((u) => f.engagedWith(u)).length, 15);
+    for (const group of [0, 10, 20])
+      for (let i = 1; i <= 5; i++) {
+        const front = f.unit(side + (group + i)),
+          rear = f.unit(side + (group + i + 5));
+        assert.ok(front.hp < 100 && rear.hp === 100);
+        assert.equal(front.enemy, other + (group + i));
+        assert.ok(Math.abs(front.x - rear.x) >= 29);
+      }
+    f.unit(side + "13").hp = 1;
+    f.step(90);
+    assert.equal(f.groupOf(side + "18").length, 9);
+    assert.ok(f.engagedWith(f.unit(side + "18")));
+    assert.equal(f.unit(side + "18").y, 300);
+  }
+});
+
+test("a single file takes its facing from the group and advances together", () => {
+  const f = new Field();
+  f.attackGroup(["A13", "A18"], "B13");
+  f.step(180);
+  assert.ok(f.inRange("A13"));
+  assert.equal(f.unit("A18").sector?.leader, "A13");
+  assert.equal(f.unit("A18").y, 300);
+  assert.ok(f.unit("A18").x > 500);
+  assert.equal(f.unit("A12").x, 334);
 });

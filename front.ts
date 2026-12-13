@@ -8,13 +8,13 @@ const join = 105;
 const joinWeight = weight(join);
 const scale = 3 * join * (influenceRadius - join);
 
-function sample(field: Field, x: number, y: number) {
+function sample(field: Field, x: number, y: number, inverseArea: number) {
   let a = 0,
     b = 0,
     frontA = 0,
     frontB = 0;
   for (const u of field.units) {
-    const r2 = (x - u.x) ** 2 + (y - u.y) ** 2;
+    const r2 = ((x - u.x) ** 2 + (y - u.y) ** 2) * inverseArea;
     const local = r2 < influenceRadius ** 2 ? weight(Math.sqrt(r2)) : 0;
     let visual = local;
     if (r2 > join ** 2) {
@@ -99,6 +99,7 @@ function crosses(a: number, b: number) {
 // Marching squares. Calculate each crossing once. Neighboring cells share
 // the same Point object so occupiedFronts can follow the line by identity.
 export function traceFront(field: Field, pixels?: Uint8ClampedArray) {
+  const inverseArea = 1 / field.scale ** 2;
   const segments: Segment[] = [];
   const above: (Point | null)[] = [];
   const prev = new Float64Array(columns + 1);
@@ -109,7 +110,7 @@ export function traceFront(field: Field, pixels?: Uint8ClampedArray) {
     for (let i = 0; i <= columns; i++) {
       const x = i * spacing,
         y = j * spacing;
-      const { overlay, front: br } = sample(field, x, y);
+      const { overlay, front: br } = sample(field, x, y, inverseArea);
       if (pixels) colorPixel(pixels, 4 * (j * (columns + 1) + i), overlay);
 
       const tr = prev[i];

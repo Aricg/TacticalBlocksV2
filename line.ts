@@ -1,10 +1,11 @@
-import { attackRange } from "./geometry";
 import type { Point, Unit } from "./sim";
 import type { traceFront } from "./front";
 
 // Freeze each sector when the order is given. Re-centering it after every
 // step would let a moving opponent drag a whole rank down the line.
 export type Sector = {
+  range: number;
+  leader?: string;
   origin: Point;
   forward: Point;
   front: Point;
@@ -21,27 +22,32 @@ function across(p: Point, origin: Point, axis: Point) {
   return (p.y - origin.y) * axis.x - (p.x - origin.x) * axis.y;
 }
 
-// The two ends of the friendly rank give its orientation, even if rotated.
+// The principal axis follows the full frontage, not a diagonal between corners.
 export function facing(allies: Unit[], clicked: Unit) {
-  let span = 0;
-  let axis = { x: 0, y: 0 };
-  for (const a of allies)
-    for (const b of allies) {
-      const dx = b.x - a.x,
-        dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d > span) {
-        axis = { x: dy / d, y: -dx / d };
-        span = d;
-      }
-    }
-  if (!span) {
-    const dx = clicked.x - allies[0].x,
-      dy = clicked.y - allies[0].y;
-    const d = Math.hypot(dx, dy);
-    return d ? { x: dx / d, y: dy / d } : { x: 1, y: 0 };
+  const x = allies.reduce((s, u) => s + u.x, 0) / allies.length;
+  const y = allies.reduce((s, u) => s + u.y, 0) / allies.length;
+  let xx = 0,
+    yy = 0,
+    xy = 0;
+  for (const u of allies) {
+    xx += (u.x - x) ** 2;
+    yy += (u.y - y) ** 2;
+    xy += (u.x - x) * (u.y - y);
   }
-  return axis;
+  if (
+    (xx === yy && !xy) ||
+    (allies.length === 2 &&
+      !xy &&
+      ((xx === 0 && clicked.x === x) || (yy === 0 && clicked.y === y)))
+  ) {
+    const d = Math.hypot(clicked.x - x, clicked.y - y);
+    return d
+      ? { x: (clicked.x - x) / d, y: (clicked.y - y) / d }
+      : { x: 1, y: 0 };
+  }
+  if (!xy) return yy > xx ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  const angle = Math.atan2(2 * xy, xx - yy) / 2;
+  return { x: Math.sin(angle), y: -Math.cos(angle) };
 }
 
 export function sector(
@@ -50,6 +56,7 @@ export function sector(
   axis: Point,
   segments: ReturnType<typeof traceFront>,
   clicked: Unit,
+  attackRange: number,
 ): Sector {
   const origin = { x: u.x, y: u.y };
   // Intersect the rank's normal with the actual white contour. On a folded
@@ -75,9 +82,20 @@ export function sector(
   const front = { x: u.x + forward.x * depth, y: u.y + forward.y * depth };
   let left = -attackRange,
     right = attackRange;
+  let leader: Unit | undefined;
   let lower: Unit | undefined, upper: Unit | undefined;
   for (const v of allies) {
     const offset = across(v, u, forward);
+    const ahead = along(v, u, forward);
+    if (u.group && v.group === u.group && Math.abs(offset) < attackRange / 2) {
+      if (
+        ahead > 0 &&
+        ahead < attackRange * 1.5 &&
+        (!leader || ahead < along(leader, u, forward))
+      )
+        leader = v;
+      continue;
+    }
     if (offset < -1e-8 && offset / 2 > left) {
       left = offset / 2;
       lower = v;
@@ -89,6 +107,8 @@ export function sector(
   }
   const neighbors = [lower, upper].flatMap((v) => (v ? [v.id] : []));
   return {
+    range: attackRange,
+    leader: leader?.id,
     origin,
     forward,
     front,
@@ -111,12 +131,12 @@ export function advanceLimit(u: Unit, units: Unit[], goal: Point) {
       support = Math.max(support, along(v, u, s.forward));
     }
   }
-  if (support === -Infinity) return Infinity;
-  return (
-    (Math.max(0, support + attackRange) *
-      Math.hypot(goal.x - u.x, goal.y - u.y)) /
-    depth
-  );
+  let limit = support === -Infinity ? Infinity : support + s.range;
+  const leader = units.find((v) => v.id === s.leader);
+  if (leader?.sector)
+    limit = Math.min(limit, along(leader, u, s.forward) - s.range);
+
+  return (Math.max(0, limit) * Math.hypot(goal.x - u.x, goal.y - u.y)) / depth;
 }
 
 export function opponent(s: Sector, u: Unit, units: Unit[]) {

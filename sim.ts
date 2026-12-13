@@ -8,6 +8,7 @@ export type Point = { x: number; y: number };
 export type Unit = Point & {
   id: string;
   side: "A" | "B";
+  group?: number;
   target?: Point;
   home?: Point;
   blocked?: string;
@@ -30,11 +31,38 @@ export class Field {
   units: Unit[] = [];
   ticks = 0;
   hits: Hit[] = [];
-  constructor() {
-    for (const [i, y] of [300, 195, 405, 90, 510].entries()) {
-      this.place("A" + (i + 1), 360, y);
-      this.place("B" + (i + 1), 540, y);
+  readonly attackRange: number;
+  readonly speed: number;
+  constructor(readonly scale = 0.4) {
+    this.attackRange = attackRange * scale;
+    this.speed = 2 * Math.sqrt(scale);
+    for (const side of ["A", "B"] as const) {
+      for (const [i, center] of [120, 300, 480].entries()) {
+        for (let rank = 0; rank < 2; rank++)
+          for (let file = 0; file < 5; file++) {
+            const id = side + (i * 10 + rank * 5 + file + 1);
+            const x = 334 - rank * 30;
+            this.place(
+              id,
+              side === "A" ? x : width - x,
+              center + (file - 2) * 26,
+            );
+            this.unit(id).group = i + 1;
+          }
+      }
     }
+  }
+  groupOf(id: string) {
+    const member = this.unit(id);
+    return this.units
+      .filter(
+        (u) =>
+          u === member ||
+          (member.group !== undefined &&
+            u.side === member.side &&
+            u.group === member.group),
+      )
+      .map((u) => u.id);
   }
   check(x: number, y: number) {
     if (!(x >= 0 && x <= width && y >= 0 && y <= height))
@@ -101,18 +129,29 @@ export class Field {
   attackGroup(ids: string[], enemy: string) {
     if (!ids.length) return;
     const clicked = this.unit(enemy);
-    const group = ids.map((id) => this.unit(id));
+    const group = ids.map((id) => this.unit(id)).sort(byId);
     if (group.some((u) => u.side === clicked.side))
       throw Error("Choose an opposing unit");
     const rank = this.units.filter((u) => u.side !== clicked.side).sort(byId);
     const front = traceFront(this);
-    // A detached flanker should not rotate the advancing rank.
-    const axis = facing(group.length > 1 ? group.sort(byId) : rank, clicked);
+    // Each battle group keeps its own facing, including when only one file
+    // is selected or another group has already advanced.
+    const axes = new Map<number | undefined, Point>();
     for (const u of group) {
       u.target = undefined;
       u.home = undefined;
       u.blocked = undefined;
-      u.sector = sector(u, rank, axis, front, clicked);
+      let axis = axes.get(u.group);
+      if (!axis) {
+        const formation = u.group
+          ? rank.filter((v) => v.group === u.group)
+          : group.length > 1
+            ? group
+            : rank;
+        axis = facing(formation, clicked);
+        axes.set(u.group, axis);
+      }
+      u.sector = sector(u, rank, axis, front, clicked, this.attackRange);
       u.enemy = opponent(u.sector, u, this.units)?.id;
     }
   }
@@ -126,12 +165,14 @@ export class Field {
   }
   inRange(id: string) {
     const u = this.unit(id);
-    return !!u.enemy && distance(u, this.unit(u.enemy)) <= attackRange + 1e-8;
+    return (
+      !!u.enemy && distance(u, this.unit(u.enemy)) <= this.attackRange + 1e-8
+    );
   }
   // Contact is temporary. Only explicit orders set enemy and cause pursuit.
   engagedWith(u: Unit): Unit | undefined {
     let nearest: Unit | undefined;
-    const range2 = (attackRange + 1e-8) ** 2;
+    const range2 = (this.attackRange + 1e-8) ** 2;
     let best = Infinity;
     for (const v of this.units) {
       if (u.side === v.side) continue;
@@ -206,13 +247,13 @@ export class Field {
         const t = contact ?? u.sector?.front ?? u.target;
         if (!t) continue;
         const d = distance(u, t);
-        const remaining = d - (u.enemy ? attackRange : 0);
-        if (u.target && d <= 2) {
+        const remaining = d - (u.enemy ? this.attackRange : 0);
+        if (u.target && d <= this.speed) {
           moves.set(u, t);
         } else if (remaining > 1e-8) {
           const limit = u.sector ? advanceLimit(u, this.units, t) : Infinity;
           if (limit < 1e-8) continue;
-          const fraction = Math.min(2, remaining, limit) / d;
+          const fraction = Math.min(this.speed, remaining, limit) / d;
           moves.set(u, {
             x: u.x + (t.x - u.x) * fraction,
             y: u.y + (t.y - u.y) * fraction,
@@ -220,13 +261,14 @@ export class Field {
         }
       }
       if (moves.size || this.units.some((u) => u.home))
-        resolveMoves(this.units, moves);
+        resolveMoves(this.units, moves, this);
       this.resolveCombat();
     }
   }
   influence(x: number, y: number) {
     const sums = { A: 0, B: 0 };
-    for (const u of this.units) sums[u.side] += weight(distance(u, { x, y }));
+    for (const u of this.units)
+      sums[u.side] += weight(distance(u, { x, y }) / this.scale);
     return sums;
   }
   exposure(id: string) {
@@ -238,7 +280,7 @@ export class Field {
     for (const v of this.units) {
       if (u === v) continue;
       const d = distance(u, v),
-        w = weight(d);
+        w = weight(d / this.scale);
       if (u.side === v.side) allies += w;
       else {
         enemies += w;

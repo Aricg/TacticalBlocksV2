@@ -1,11 +1,6 @@
-import { attackRange, height, width } from "./geometry";
-import type { Point, Unit } from "./sim";
+import { height, width } from "./geometry";
+import type { Field, Point, Unit } from "./sim";
 
-// Circles touch at the outside of their exposure rings.
-export const diameter = 44;
-const speed = 2;
-const yieldLimit = 24,
-  blockLimit = 16;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const turns = [0, 30, -30, 60, -60, 90, -90].map((deg) => [
   Math.cos((deg * Math.PI) / 180),
@@ -13,7 +8,13 @@ const turns = [0, 30, -30, 60, -60, 90, -90].map((deg) => [
 ]);
 
 // Relative motion reduces two swept circles to one segment and a point.
-function collides(a: Point, end: Point, b: Point, other: Point) {
+function collides(
+  a: Point,
+  end: Point,
+  b: Point,
+  other: Point,
+  diameter: number,
+) {
   const x = a.x - b.x,
     y = a.y - b.y;
   const dx = end.x - a.x - (other.x - b.x),
@@ -24,12 +25,21 @@ function collides(a: Point, end: Point, b: Point, other: Point) {
   return (x + t * dx) ** 2 + (y + t * dy) ** 2 < diameter ** 2 - 1e-8;
 }
 
-export function resolveMoves(units: Unit[], desired: Map<Unit, Point>) {
+export function resolveMoves(
+  units: Unit[],
+  desired: Map<Unit, Point>,
+  { scale, attackRange, speed }: Field,
+) {
+  const diameter = 44 * scale,
+    yieldLimit = 24 * scale,
+    blockLimit = 16 * scale;
   const order = units.slice().sort((a, b) => (a.id < b.id ? -1 : 1));
   const steps = new Map<Unit, Point>();
   const holding = new Set<Unit>();
   function blocker(u: Unit, p: Point) {
-    return order.find((v) => v !== u && collides(u, p, v, steps.get(v) ?? v));
+    return order.find(
+      (v) => v !== u && collides(u, p, v, steps.get(v) ?? v, diameter),
+    );
   }
   function inside(p: Point) {
     return p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height;
@@ -78,7 +88,7 @@ export function resolveMoves(units: Unit[], desired: Map<Unit, Point>) {
       holding.add(u);
       const shift = friendly
         ? sign * Math.min(speed, diameter - Math.abs(offset))
-        : -Math.sign(offset) * Math.min(1, Math.abs(offset));
+        : -Math.sign(offset) * Math.min(speed / 2, Math.abs(offset));
       const p = { x: u.x - dy * shift, y: u.y + dx * shift };
       if (
         !shift ||
