@@ -84,7 +84,8 @@
     border-top: 1px solid #2b3747;
     margin: 20px 0;
   }
-  strong {
+  #health { font: bold 15px monospace; color: #edf2fa; }
+  #score strong {
     font: bold 48px system-ui;
   }
   i {
@@ -119,23 +120,21 @@
 </style>
 <main>
   <header>
-    <b><em>◉</em> Fieldwork</b><small> / Position lab</small>
+    <b><em>◉</em> Fieldwork</b><small> / Position lab</small><small id="battle" style="margin-left:auto"></small>
   </header>
   <section>
     <article>
       <canvas width="1350" height="900"></canvas>
       <footer>
-        <div style="color: #57bdff">● Blue</div>
-        <div style="color: #ff856b">● Coral</div>
+        <div style="color: #57bdff">● Blue · <span id="blue"></span></div>
+        <div style="color: #ff856b">● Coral · <span id="coral"></span></div>
         ── Front
         <span
-          >Left-click or drag to select · Shift to add · Right-click to move or
-          attack</span
+          >Left-click or drag to select · Shift to add · Right-click ground to move</span
         >
       </footer>
       <p>
-        S to stop · Esc to deselect · Attacks track targets without dealing
-        damage.
+        Right-click an enemy to advance along the front · S to stop · Esc to deselect
       </p>
     </article>
     <aside>
@@ -143,6 +142,10 @@
       <h2 id="unit"></h2>
       <p id="order"></p>
       <div id="details">
+        <hr />
+        <div class="row"><label>Health</label><strong id="health"></strong></div>
+        <i><div id="hp" style="background:#67edbb"></div></i>
+        <p id="damage"></p>
         <hr />
         <label>Exposure</label>
         <div id="score"></div>

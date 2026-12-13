@@ -8,8 +8,11 @@ Fieldwork is a TypeScript and Canvas 2D prototype for testing how positioning af
 Run `npm run dev` to open the field (on a clean checkout first run `npm ci` with Node 22.12+).
 
 - Left-click a unit on either side to select it. Drag a box for a group. Shift-click toggles individual units and Shift-drag adds to a selection. Groups stay on one team. A box covering both sides favors the team you started dragging on, then the selected team.
-- Right-click open ground to move. Groups keep their spacing. Right-click an opponent to attack. Red brackets mark the target. Units pursue it until within 76 field units and resume pursuit if it moves away. There is no damage.
+- Right-click open ground to move. Groups keep their spacing. Right-click an opponent to order a line attack. Each selected unit faces the closest enemy in its own section. Red brackets show those matchups. Units stop within 76 field units and fight. Right-click open ground to withdraw.
+- Each order uses the friendly rank’s orientation and the current white front. Sideways limits are halfway to the next ally on each side, capped at 76 units. Units switch opponents as enemies cross those limits. A unit with attacking neighbors can advance up to 76 units ahead of the leading neighbor. An empty section advances to the front without going past the opposing rank. Issue another attack to redraw the sections.
 - Press S to stop selected units. Click empty ground or press Escape to deselect without canceling orders. The inspector tracks the first unit in the selection.
+
+Each unit has 100 HP. Units automatically strike an enemy in range once per second, including while idle or moving. They favor their assigned opponent in range, then the nearest enemy. Only a line attack causes pursuit. A hit costs the defender `round(8 × (1 + exposure / 50))` HP. Both sides strike simultaneously. Defeated units disappear from the field and stop contributing influence. Survivors hold ground or engage the next opponent in their section. Reload the page for a fresh battle.
 
 The ring changes at 28, 50 and 70 exposure points. Team color stays inside the ring.
 
@@ -20,15 +23,16 @@ In the browser console use the live instance with `const f = window.field`. The 
 ```ts
 f.place('A1', 451.5, 300)
 f.moveGroup(['B1', 'B2'], 700, 250)
-f.attack('A1', 'B1')
+f.attackGroup(['A1', 'A2', 'A3'], 'B1')
 f.step(60)
+console.log(f.unit('A1').hp, f.hits)
 f.stop('A1')
 console.log(f.units, f.influence(450, 300), f.exposure('A1'))
 ```
 
 Coordinates run from (0,0) at top left to (900,600). New A or B prefixed IDs add units. Placement clears any order. Units travel two units per tick at 60 ticks per second and can overlap.
 
-Each circle contributes max(0, 1 − distance/220)². The overlay shows the stronger side. The white front uses the same curve within 105 units of each circle, then smoothly extends its contribution beyond the usual range. This lets the line cross neutral space and can shift it slightly from the exact color boundary. Only the white line uses this extension. Closed loops are shown only when they contain a unit of the team controlling the interior. Fronts reaching the field edge stay visible. Rendering samples every three units. Simulation queries use continuous positions.
+Each circle contributes max(0, 1 − distance/220)². The overlay shows the stronger side. The white front uses the same curve within 105 units of each circle, then smoothly extends its contribution beyond the usual range. This lets the line cross neutral space and can shift it slightly from the exact color boundary. Line orders sample this contour at order time. Influence and exposure keep their original falloff. Closed loops are shown only when they contain a unit of the team controlling the interior. Fronts reaching the field edge stay visible. Rendering samples every three units. Simulation queries use continuous positions.
 
 Exposure excludes self. Isolation starts at 35 and falls with allied weight. Enemy weight adds up to 30. A weighted sum of enemy direction vectors measures how much their bearings cancel, adding up to 35 for encirclement. All terms update immediately.
 

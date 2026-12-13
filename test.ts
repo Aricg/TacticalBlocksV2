@@ -268,3 +268,226 @@ test("simultaneous pursuit is independent of iteration order", () => {
   assert.deepEqual(run(true), run(false));
   assert.deepEqual(run(true), [412, 488]);
 });
+
+test("a flank click orders five independent matchups for either side", () => {
+  for (const side of ["A", "B"]) {
+    const other = side === "A" ? "B" : "A";
+    const f = new Field();
+    const rank = f.units.filter((u) => u.side === side);
+    const rows = rank.map((u) => u.y);
+    f.attackGroup(rank.map((u) => u.id).reverse(), other + "4");
+    f.step(160);
+    assert.deepEqual(
+      rank.map((u) => u.y),
+      rows,
+    );
+    for (const u of rank) {
+      assert.equal(u.enemy, other + u.id.slice(1));
+      assert.equal(u.x, side === "A" ? 464 : 436);
+      assert.ok(f.inRange(u.id));
+    }
+  }
+});
+
+test("an empty sector holds at the curved front and picks up new opposition", () => {
+  const f = new Field();
+  f.units = f.units.filter((u) => u.id !== "B1");
+  const crossing = traceFront(f)
+    .flat()
+    .find(([, y]) => y === 300)!;
+  f.attackGroup(["A1", "A2", "A3"], "B2");
+  f.step(180);
+  const u = f.unit("A1");
+  assert.equal(u.enemy, undefined);
+  assert.equal(u.y, 300);
+  assert.ok(Math.abs(u.x - crossing[0]) < 0.001);
+  f.place("B6", 600, 310);
+  f.step(100);
+  assert.equal(u.enemy, "B6");
+  assert.ok(f.inRange(u.id));
+  f.stop("A1");
+  assert.equal(u.sector, undefined);
+});
+
+test("a moving opponent changes sectors without dragging the rank sideways", () => {
+  const f = new Field();
+  f.attackGroup(["A1", "A2", "A3"], "B1");
+  f.move("B1", 540, 150);
+  for (let i = 0; i < 150; i++) {
+    f.step();
+    assert.ok(Math.abs(f.unit("A1").y - 300) <= 52.5);
+    assert.ok(f.unit("A2").y < 247.5);
+  }
+  assert.equal(f.unit("A1").enemy, undefined);
+  assert.equal(f.unit("A1").y, 300);
+  f.move("A1", 100, 100);
+  f.step(300);
+  assert.equal(f.unit("A1").x, 100);
+  assert.equal(f.unit("A1").sector, undefined);
+});
+
+test("a lone defender cannot pull the wings through the line", () => {
+  const f = new Field();
+  f.units = f.units.filter((u) => u.side === "A" || u.id === "B4");
+  const rank = f.units.filter((u) => u.side === "A");
+  f.attackGroup(
+    rank.map((u) => u.id),
+    "B4",
+  );
+  f.step(300);
+  assert.deepEqual(
+    rank.filter((u) => u.enemy).map((u) => u.id),
+    ["A4"],
+  );
+  assert.ok(rank.every((u) => u.x < 540));
+  assert.equal(new Set(rank.map((u) => u.y)).size, 5);
+});
+
+test("rotated ranks respect lateral limits and select the nearer opponent", () => {
+  const f = new Field();
+  f.units = [];
+  for (let i = 1; i <= 3; i++) {
+    f.place("A" + i, 100 * i, 100);
+    f.place("B" + i, 100 * i, 350);
+  }
+  f.place("B4", 200, 480);
+  f.attackGroup(["A1", "A2", "A3"], "B4");
+  f.step(180);
+  for (let i = 1; i <= 3; i++) {
+    const u = f.unit("A" + i);
+    assert.equal(u.enemy, "B" + i);
+    assert.equal(u.y, 274);
+    assert.equal(u.x, 100 * i);
+  }
+});
+
+test("a lone retreat cannot pull an attacker away from its attacking neighbors", () => {
+  const f = new Field();
+  f.attackGroup(["A2", "A1", "A3"], "B1");
+  f.step(80);
+  f.move("B1", 880, 300);
+  f.step(240);
+  assert.equal(f.unit("A1").x, f.unit("A2").x + 76);
+  assert.ok(!f.inRange("A1"));
+  f.moveGroup(["B2", "B3"], 700, 300);
+  f.step(200);
+  assert.ok(f.unit("A1").x > 540);
+});
+
+test("contact triggers retaliation and reissuing orders cannot reset the cooldown", () => {
+  const f = opponents([[76, 0]]);
+  f.step();
+  const a = f.unit("A1"),
+    b = f.unit("B1");
+  assert.ok(a.hp < 100 && a.hp === b.hp);
+  const hp = a.hp;
+  f.attack("A1", "B1");
+  f.stop("A1");
+  f.step(59);
+  assert.equal(a.hp, hp);
+  assert.equal(b.hp, hp);
+  f.step();
+  assert.ok(a.hp < hp && a.hp === b.hp);
+  f.move("A1", 200, 300);
+  const after = a.hp;
+  f.step(180);
+  assert.equal(a.hp, after);
+  assert.equal(b.hp, after);
+  assert.equal(b.x, 526);
+});
+
+test("equal lines exchange simultaneous hits and leave no stale front or targets", () => {
+  for (const reverse of [false, true]) {
+    const f = new Field();
+    if (reverse) f.units.reverse();
+    f.attackGroup(["A1", "A2", "A3", "A4", "A5"], "B4");
+    f.step(51);
+    assert.ok(f.units.every((u) => u.hp === 100));
+    f.step();
+    for (let i = 1; i <= 5; i++) {
+      const a = f.unit("A" + i),
+        b = f.unit("B" + i);
+      assert.ok(a.hp === b.hp && a.hp < 100);
+      assert.equal(a.y, b.y);
+    }
+    f.step(600);
+    assert.equal(f.units.length, 0);
+    assert.deepEqual(traceFront(f), []);
+    assert.deepEqual(f.influence(450, 300), { A: 0, B: 0 });
+  }
+});
+
+test("a supported defender survives an isolated attack", () => {
+  const f = new Field();
+  f.attack("A1", "B1");
+  f.step(600);
+  assert.ok(!f.units.some((u) => u.id === "A1"));
+  assert.ok(f.unit("B1").hp > 0 && f.unit("B1").hp < 100);
+  assert.equal(f.unit("B1").x, 540);
+});
+
+test("losing the clicked defender preserves the rank and exposes the next opponent", () => {
+  const f = new Field();
+  f.place("B6", 630, 300);
+  f.unit("B1").hp = 1;
+  f.attackGroup(["A1", "A2", "A3"], "B1");
+  f.step(52);
+  assert.ok(!f.units.some((u) => u.id === "B1"));
+  assert.equal(f.unit("A1").enemy, "B6");
+  assert.equal(f.unit("A2").enemy, "B2");
+  assert.equal(f.unit("A3").enemy, "B3");
+  f.step(90);
+  assert.equal(f.unit("A1").x, 540);
+  assert.equal(f.unit("A1").y, 300);
+  assert.ok(f.unit("B2").hp < 80);
+});
+
+test("a victorious unit holds gained ground when its sector clears", () => {
+  const f = new Field();
+  f.unit("B1").hp = 1;
+  f.attackGroup(["A1", "A2", "A3"], "B1");
+  f.step(180);
+  assert.equal(f.unit("A1").x, 464);
+  assert.equal(f.unit("A1").enemy, undefined);
+  f.place("B6", 530, 300);
+  f.step();
+  assert.equal(f.unit("A1").enemy, "B6");
+  assert.ok(f.unit("B6").hp < 100);
+});
+
+test("a detached flanker changes the outcome without redirecting the main line", () => {
+  const f = new Field();
+  f.move("A4", 430, 5);
+  f.step(60);
+  f.move("A4", 635, 5);
+  f.step(110);
+  f.move("A4", 600, 255);
+  f.step(65);
+  f.attackGroup(["A1", "A2", "A3", "A5"], "B1");
+  f.step(60);
+  assert.equal(f.unit("A2").enemy, "B2");
+  assert.equal(f.unit("A3").enemy, "B3");
+  assert.ok(f.unit("B2").hp < f.unit("B3").hp);
+  f.step(540);
+  assert.ok(
+    f.units.filter((u) => u.side === "A").length >
+      f.units.filter((u) => u.side === "B").length,
+  );
+  assert.ok(
+    f.units.every((u) => !u.enemy || f.units.some((v) => v.id === u.enemy)),
+  );
+});
+
+test("surround increases damage per hit at equal enemy distances", () => {
+  const grouped = opponents([
+    [60, 45],
+    [60, -45],
+  ]);
+  const surrounded = opponents([
+    [60, 45],
+    [-60, -45],
+  ]);
+  grouped.step();
+  surrounded.step();
+  assert.ok(surrounded.unit("A1").hp < grouped.unit("A1").hp);
+});

@@ -1,4 +1,5 @@
-import { width, height, influenceRadius, weight, type Field } from "./sim";
+import type { Field } from "./sim";
+import { width, height, influenceRadius, weight } from "./geometry";
 
 // Follow the simulation curve up close. Beyond one unit spacing, extend
 // each contribution with a smooth tail for the white line alone.

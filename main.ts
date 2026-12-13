@@ -1,6 +1,7 @@
+import { advanceLimit } from "./line";
 import { createFrameClock } from "./clock";
 import { traceFront, columns, rows } from "./front";
-import { Field, width, height } from "./sim";
+import { Field, width, height, maxHealth } from "./sim";
 const field = new Field();
 const el = (id: string) => document.getElementById(id)!;
 const canvas = document.querySelector("canvas")!,
@@ -42,8 +43,14 @@ function drawField() {
   c.stroke(front);
   const marked = new Set<string>();
   for (const u of field.units) {
-    const target = u.enemy ? field.unit(u.enemy) : u.target;
-    if (!target) continue;
+    const target = u.enemy
+      ? field.unit(u.enemy)
+      : (u.sector?.front ?? u.target);
+    if (
+      !target ||
+      (u.sector && !u.enemy && Math.hypot(u.x - target.x, u.y - target.y) < 1)
+    )
+      continue;
     c.strokeStyle = u.enemy ? "#ff657b" : colors[u.side];
     c.lineWidth = 2;
     c.setLineDash([5, 5]);
@@ -58,7 +65,7 @@ function drawField() {
       c.stroke();
     }
   }
-  for (const { id, x, y, side } of field.units) {
+  for (const { id, x, y, side, hp } of field.units) {
     if (marked.has(id)) {
       c.strokeStyle = "#ff657b";
       c.lineWidth = 3;
@@ -85,6 +92,25 @@ function drawField() {
     c.font = "bold 12px monospace";
     c.textAlign = "center";
     c.fillText(id, x, y + 4);
+    if (hp < maxHealth) {
+      c.fillStyle = "#09111e";
+      c.fillRect(x - 23, y - 42, 46, 8);
+      c.fillStyle = risk(100 - hp);
+      c.fillRect(x - 21, y - 40, (42 * hp) / maxHealth, 4);
+    }
+  }
+  for (const hit of field.hits) {
+    const age = (field.ticks - hit.tick) / 30;
+    c.globalAlpha = 1 - age * age;
+    c.strokeStyle = hit.defeated ? "#ff856b" : "#fff";
+    c.lineWidth = 2;
+    arc(hit.x, hit.y, 16 + age * 18);
+    c.stroke();
+    c.font = "bold 15px monospace";
+    c.textAlign = "center";
+    c.fillStyle = "#fff";
+    c.fillText("−" + hit.damage, hit.x, hit.y - 48 - 18 * age);
+    c.globalAlpha = 1;
   }
   if (box && isBox(box.start, box.end)) {
     const { start, end } = box;
@@ -107,14 +133,37 @@ function drawInspector() {
   }
   const u = field.unit(selected[0]);
   const count = selected.length > 1 ? selected.length + " selected · " : "";
-  const action = u.enemy
-    ? "Attack " +
-      u.enemy +
-      (field.inRange(u.id) ? " · In range" : " · Pursuing")
-    : u.target
-      ? "Moving"
-      : "Idle";
-  el("order").textContent = count + action;
+  function status(id: string) {
+    const unit = field.unit(id);
+    if (field.engagedWith(unit)) return "Fighting";
+    if (!unit.sector) return unit.target ? "Moving" : "Idle";
+    const goal = unit.enemy ? field.unit(unit.enemy) : unit.sector.front;
+    if (
+      Math.hypot(unit.x - goal.x, unit.y - goal.y) < 1 ||
+      advanceLimit(unit, field.units, goal) < 1e-8
+    )
+      return "Holding";
+    return "Advancing";
+  }
+  const states = selected.map(status);
+  const detail =
+    selected.length === 1
+      ? states[0] + " " + (field.engagedWith(u)?.id ?? u.enemy ?? "")
+      : [...new Set(states)]
+          .map(
+            (state) =>
+              states.filter((s) => s === state).length +
+              " " +
+              state.toLowerCase(),
+          )
+          .join(" · ");
+  el("order").textContent = count + detail;
+  el("health").textContent = u.hp + " / " + maxHealth;
+  el("hp").style.width = (100 * u.hp) / maxHealth + "%";
+  el("damage").textContent =
+    "Takes " +
+    field.damageAgainst(u.id) +
+    " damage per hit at current exposure.";
   const { total, isolation, proximity, surround } = field.exposure(u.id);
   const { A, B } = field.influence(u.x, u.y);
   const color = risk(total);
@@ -140,12 +189,24 @@ function drawInspector() {
 let previous = "";
 let lastUnits = "";
 function draw() {
+  selected = selected.filter((id) => field.units.some((u) => u.id === id));
   const units = JSON.stringify(field.units);
-  const key = units + JSON.stringify([selected, box]);
+  const key =
+    units +
+    JSON.stringify([selected, box, field.hits.length ? field.ticks : null]);
   if (key === previous) return;
   if (units !== lastUnits) overlay();
   lastUnits = units;
   previous = key;
+  const blue = field.units.filter((u) => u.side === "A").length;
+  const coral = field.units.length - blue;
+  el("blue").textContent = String(blue);
+  el("coral").textContent = String(coral);
+  el("battle").textContent =
+    blue && coral
+      ? "Units fight automatically in range"
+      : (blue ? "Blue wins" : coral ? "Coral wins" : "Draw") +
+        " · Reload to play again";
   drawField();
   drawInspector();
 }
@@ -205,7 +266,7 @@ canvas.onpointerdown = (e) => {
     if (!selected.length || box) return;
     const hit = hitAt(p);
     if (hit && hit.side !== field.unit(selected[0]).side) {
-      for (const id of selected) field.attack(id, hit.id);
+      field.attackGroup(selected, hit.id);
     } else if (!hit) field.moveGroup(selected, p.x, p.y);
   } else if (e.button === 0 && !box) {
     box = { start: p, end: p, pointer: e.pointerId, shift: e.shiftKey };
