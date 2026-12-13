@@ -4,7 +4,15 @@
 
 Fieldwork is a TypeScript and Canvas 2D prototype for testing how positioning affects unit exposure and the front line.
 
-Run `npm run dev` to open the field (on a clean checkout first run `npm ci` with Node 22.12+).
+On a clean checkout, run `npm ci` with Node 22.12+ first. From the project directory on macOS, use the following commands.
+
+```sh
+./app.sh start   # Start in the background and open the field
+./app.sh status  # Show the URL and process ID, or confirm it is stopped
+./app.sh stop    # Stop this checkout’s Vite servers
+```
+
+Start reuses a running server. A new server uses http://localhost:5173/ and logs to `node_modules/.fieldwork.log`. Set `BROWSER=none` before the start command to skip opening the browser. For foreground development, `npm run dev` still works.
 
 Each army has 30 units in three groups of ten. Groups I, II and III deploy five abreast and two ranks deep. The rear rank supports the front and steps into vacancies during a line attack.
 

@@ -4,7 +4,7 @@ Canvas 2D RTS with three 5×2 groups per side. Units attack along their own sect
 
 ## Start or reconnect
 
-Look for **Fieldwork · Position lab** in Brave at http://localhost:5173/. Reuse the server if running. Otherwise run `npm run dev` here (`npm ci` first if dependencies are missing). Leave Vite running and use its printed URL in Brave.
+Run `./app.sh status` from the repo. Reuse the running server or run `./app.sh start` (first install with `npm ci` if needed). Open the printed URL in Brave, normally http://localhost:5173/. Use `./app.sh stop` to stop this checkout’s servers. These commands need host process access in Codex.
 
 ## Watch and test
 
